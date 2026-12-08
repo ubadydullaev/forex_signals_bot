@@ -205,7 +205,13 @@ class TestV6Runner(unittest.TestCase):
             ):
                 state, sha = runner.load_state()
 
-        self.assertEqual(state, original)
+        self.assertEqual(
+            state,
+            {
+                "signals": original["signals"],
+                "open_trades": {},
+            },
+        )
         self.assertEqual(sha, "old-sha")
 
     @patch.object(runner, "session")
@@ -220,7 +226,13 @@ class TestV6Runner(unittest.TestCase):
             ):
                 state, sha = runner.load_state()
 
-        self.assertEqual(state, {"signals": {}})
+        self.assertEqual(
+            state,
+            {
+                "signals": {},
+                "open_trades": {},
+            },
+        )
         self.assertIsNone(sha)
 
     @patch.object(runner, "session")
@@ -258,6 +270,7 @@ class TestV6Runner(unittest.TestCase):
         )
 
         self.assertEqual(decoded, state)
+        self.assertIn("open_trades", decoded)
         self.assertEqual(payload["sha"], "old-sha")
 
     @patch.object(runner, "session")
@@ -330,7 +343,9 @@ class TestV6Runner(unittest.TestCase):
 
         self.assertEqual(mock_send.call_count, 2)
         self.assertEqual(stats["sent"], 1)
-        mock_save.assert_called_once()
+
+        # Trade va yuborilgan foydalanuvchi holati alohida saqlanadi.
+        self.assertEqual(mock_save.call_count, 2)
 
     @patch.object(
         runner,
@@ -368,7 +383,10 @@ class TestV6Runner(unittest.TestCase):
                     runner.main()
 
         mock_analyze.assert_called_once()
-        mock_send.assert_called_once()
+
+        # GitHub holati saqlanmasa, Telegramga xabar yuborilmasligi kerak.
+        mock_send.assert_not_called()
+        mock_save.assert_called_once()
 
 
 if __name__ == "__main__":
