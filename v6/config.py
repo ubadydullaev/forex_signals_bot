@@ -25,6 +25,7 @@ TIMEFRAMES = [
 # Asosiy sozlamalar
 VERSION = "V6"
 TIMEZONE = "Asia/Tashkent"
+BROKER_TIMEZONE = "Europe/Athens"
 
 # Signal yo'nalishlari
 SIGNAL_BUY = "BUY"
