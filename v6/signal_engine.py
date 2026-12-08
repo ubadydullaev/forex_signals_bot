@@ -1,4 +1,3 @@
-
 from typing import Optional
 
 from .config import TIMEFRAMES
@@ -13,7 +12,7 @@ from .validators import validate_market_data, validate_trade
 # V6 SIGNAL ENGINE SETTINGS
 # ==========================================
 
-MINIMUM_CANDLES = 200
+MINIMUM_CANDLES = 1000
 MINIMUM_ALIGNMENT = 80.0
 MINIMUM_ADX = 15.0
 
@@ -43,6 +42,7 @@ MINIMUM_ENTRY_CONFIRMATIONS = 3
 class AnalysisBatch:
     def __init__(self, results):
         self.results = tuple(results)
+
         if not self.results:
             raise ValueError("AnalysisBatch bo'sh bo'lishi mumkin")
 
@@ -91,8 +91,10 @@ def _last_valid(values) -> Optional[float]:
     for value in reversed(values):
         if value is None:
             continue
+
         try:
             return float(value)
+
         except (TypeError, ValueError):
             continue
 
@@ -109,6 +111,7 @@ def _hold_result(
     diagnostic_reasons = (
         tuple(reasons) if reasons is not None else (reason,)
     )
+
     complete_reason = "; ".join(diagnostic_reasons) or reason
 
     return AnalysisResult(
@@ -145,8 +148,10 @@ def _macd_values(macd_data):
     for index in range(length):
         try:
             values = tuple(float(x[index]) for x in arrays)
+
             if all(value == value for value in values):
                 rows.append(values)
+
         except (TypeError, ValueError):
             continue
 
@@ -167,8 +172,10 @@ def _analyze_macd_momentum(macd_data, direction):
 
     if main > signal and histogram > 0:
         macd_direction = "BULLISH"
+
     elif main < signal and histogram < 0:
         macd_direction = "BEARISH"
+
     else:
         return "NEUTRAL", "MACD neutral"
 
@@ -206,6 +213,7 @@ def _analyze_macd_momentum(macd_data, direction):
 
     if weakening:
         change = (previous - recent) / previous * 100
+
         return (
             "OPPOSING_WEAKENING",
             f"Qarama-qarshi MACD momentum {change:.1f}% susaymoqda",
@@ -213,6 +221,7 @@ def _analyze_macd_momentum(macd_data, direction):
 
     if strengthening:
         change = (recent - previous) / previous * 100
+
         return (
             "OPPOSING_STRENGTHENING",
             f"Qarama-qarshi MACD momentum {change:.1f}% kuchaymoqda",
@@ -265,6 +274,7 @@ def _check_direction(
 
     if st == expected:
         confirmations.append("M15 Supertrend tasdiqladi")
+
     else:
         blockers.append("M15 Supertrend yo'nalishga qarshi")
 
@@ -272,10 +282,13 @@ def _check_direction(
 
     if rsi is None:
         blockers.append("RSI ma'lumotlari mavjud emas")
+
     elif direction == "BULLISH" and 48 < rsi < 78:
         confirmations.append(f"RSI BUY: {rsi:.2f}")
+
     elif direction == "BEARISH" and 22 < rsi < 52:
         confirmations.append(f"RSI SELL: {rsi:.2f}")
+
     else:
         blockers.append(f"RSI mos emas: {rsi:.2f}")
 
@@ -284,6 +297,7 @@ def _check_direction(
 
     if adx is None or adx < MINIMUM_ADX:
         blockers.append(f"ADX yetarli emas: {adx}")
+
     else:
         confirmations.append(f"ADX: {adx:.2f}")
 
@@ -298,8 +312,10 @@ def _check_direction(
         "OPPOSING_STRENGTHENING",
     ):
         blockers.append(f"MACD blokladi: {macd_message}")
+
     else:
         observations.append(macd_message)
+
         if macd_state in ("ALIGNED", "OPPOSING_WEAKENING"):
             confirmations.append(macd_message)
 
@@ -307,6 +323,7 @@ def _check_direction(
 
     if structure_trend == direction:
         confirmations.append("Market structure tasdiqladi")
+
     else:
         recent_timestamps = {
             candle.timestamp
@@ -321,6 +338,7 @@ def _check_direction(
 
         if recent_events:
             confirmations.append("Yaqinda BOS/CHOCH tasdiqlandi")
+
         else:
             blockers.append("Mos BOS/CHOCH topilmadi")
 
@@ -332,6 +350,7 @@ def _check_direction(
 
         if not m30_ok:
             blockers.extend(m30_reasons)
+
         else:
             observations.extend(m30_reasons)
 
@@ -358,6 +377,7 @@ def _check_direction(
         )
 
     reasons = blockers + confirmations + observations
+
     return len(blockers) == 0, reasons
 
 
@@ -400,6 +420,7 @@ def _build_trade_result(
     if side == "BUY":
         stop_loss = entry - distance
         take_profit = entry + distance * MINIMUM_RR
+
     else:
         stop_loss = entry + distance
         take_profit = entry - distance * MINIMUM_RR
@@ -534,6 +555,7 @@ def _build_short_term_result(
 
     if st_confirmed:
         confirmations.append("M15 Supertrend tasdiqladi")
+
     else:
         observations.append("M15 Supertrend yo'nalishni tasdiqlamadi")
 
@@ -545,10 +567,13 @@ def _build_short_term_result(
 
     if rsi is None:
         blockers.append("M15 RSI mavjud emas")
+
     elif direction == "BULLISH" and 45 <= rsi <= 80:
         confirmations.append(f"M15 RSI BUY momentum: {rsi:.2f}")
+
     elif direction == "BEARISH" and 20 <= rsi <= 55:
         confirmations.append(f"M15 RSI SELL momentum: {rsi:.2f}")
+
     else:
         blockers.append(f"M15 RSI momentum mos emas: {rsi:.2f}")
 
@@ -617,6 +642,7 @@ def _build_short_term_result(
     if structure_trend == direction:
         structure_confirmed = True
         confirmations.append("M15 market structure tasdiqladi")
+
     else:
         recent_timestamps = {
             candle.timestamp
@@ -632,6 +658,7 @@ def _build_short_term_result(
         if recent_events:
             structure_confirmed = True
             confirmations.append("M15 yaqinda BOS/CHOCH tasdiqladi")
+
         else:
             observations.append("M15 yangi BOS/CHOCH topilmadi")
 
@@ -725,6 +752,7 @@ def _build_short_term_result(
     if side == "BUY":
         stop_loss = entry - distance
         take_profit = entry + distance * MINIMUM_RR
+
     else:
         stop_loss = entry + distance
         take_profit = entry - distance * MINIMUM_RR
@@ -767,8 +795,10 @@ def _build_short_term_result(
 
     if countertrend:
         signal_type = "COUNTER-TREND SHORT-TERM"
+
     elif ema_conflict:
         signal_type = "EMA-CONFLICT SHORT-TERM"
+
     else:
         signal_type = "SHORT-TERM SIGNAL"
 
@@ -782,9 +812,11 @@ def _build_short_term_result(
         f"Tasdiqlar: {len(confirmations)}/{required_confirmations}",
     ] + confirmations + observations
 
+    short_timeframe = "M15-CT" if countertrend else "M15-ST"
+
     signal = Signal(
         symbol=symbol,
-        timeframe="M15-ST",
+        timeframe=short_timeframe,
         side=side,
         entry=entry,
         stop_loss=stop_loss,
@@ -796,7 +828,7 @@ def _build_short_term_result(
 
     return AnalysisResult(
         symbol=symbol,
-        timeframe="M15-ST",
+        timeframe=short_timeframe,
         signal=signal,
         trend=f"SHORT-TERM | MTF: {overall}",
         strength=round(local_strength, 2),
@@ -966,30 +998,28 @@ def analyze_symbol(symbol, candles_by_timeframe):
 
     # --------------------------------------
     # SHORT-TERM SIGNAL
+    # Must run independently of the main strategy.
     # --------------------------------------
 
-    # MAIN signal yaratilmagan bo'lsa,
-    # M15/M30 strategiyasi alohida tekshiriladi.
-    if not main_signal_created:
-        short_result, short_diagnostics = _try_short_term_signal(
-            symbol=symbol,
-            m15=m15,
-            m30=m30,
-            overall=overall,
-        )
+    short_result, short_diagnostics = _try_short_term_signal(
+        symbol=symbol,
+        m15=m15,
+        m30=m30,
+        overall=overall,
+    )
 
-        if short_result is not None:
-            results.append(short_result)
+    if short_result is not None:
+        results.append(short_result)
 
-        elif short_diagnostics:
-            hold = results[0]
+    elif short_diagnostics and not main_signal_created:
+        hold = results[0]
 
-            combined = list(hold.reasons) + [
-                "SHORT-TERM: " + item
-                for item in short_diagnostics
-            ]
+        combined = list(hold.reasons) + [
+            "SHORT-TERM: " + item
+            for item in short_diagnostics
+        ]
 
-            hold.reasons = tuple(combined)
-            hold.signal.reason = "; ".join(combined)
+        hold.reasons = tuple(combined)
+        hold.signal.reason = "; ".join(combined)
 
     return AnalysisBatch(results)
