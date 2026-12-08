@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -338,15 +339,65 @@ def format_price(symbol, value):
     return f"{value:.{digits}f}"
 
 
-def format_signal(result):
+def get_signal_time_text(candles_by_timeframe=None):
+    candles_by_timeframe = candles_by_timeframe or {}
+    candles = candles_by_timeframe.get("M15") or []
+
+    if not candles:
+        return "Sham yopilgan vaqt: N/A (M15 sham topilmadi)"
+
+    candle = candles[-1]
+
+    if not getattr(candle, "is_closed", False):
+        return "Sham yopilgan vaqt: N/A (M15 sham yopilmagan)"
+
+    timestamp = getattr(candle, "timestamp", None)
+
+    if timestamp is None:
+        return "Sham yopilgan vaqt: N/A (timestamp mavjud emas)"
+
+    try:
+        # Candle.timestamp — UTC millisekunddagi sham ochilish vaqti.
+        # M15 yopilish vaqti uchun 15 daqiqa qo'shiladi.
+        close_utc = datetime.fromtimestamp(
+            float(timestamp) / 1000.0,
+            tz=timezone.utc,
+        ) + timedelta(minutes=15)
+
+        broker_time = close_utc.astimezone(
+            timezone(timedelta(hours=1, minutes=45))
+        )
+        uzbekistan_time = close_utc.astimezone(
+            timezone(timedelta(hours=5))
+        )
+
+        return (
+            f"Sham yopilgan vaqt — Broker: "
+            f"<b>{broker_time.strftime('%Y-%m-%d %H:%M')}</b> | "
+            f"O'zbekiston: "
+            f"<b>{uzbekistan_time.strftime('%Y-%m-%d %H:%M')}</b>"
+        )
+
+    except (OverflowError, OSError, TypeError, ValueError):
+        return "Sham yopilgan vaqt: N/A (timestamp noto'g'ri)"
+
+
+def get_strategy_label(timeframe):
+    if timeframe == "M15-CT":
+        return "⚠️ COUNTER-TREND 🔻 QARAMA-QARSHI"
+
+    if timeframe == "M15-ST":
+        return "⚡ QISQA MUDDATLI SIGNAL"
+
+    return "🎯 ASOSIY STRATEGIYA"
+
+
+def format_signal(result, candles_by_timeframe=None):
     signal = result.signal
 
     emoji = "🟢" if signal.side == "BUY" else "🔴"
-    signal_type = (
-        "COUNTER-TREND"
-        if "CT" in signal.timeframe
-        else "MAIN"
-    )
+    signal_type = get_strategy_label(signal.timeframe)
+    signal_time = get_signal_time_text(candles_by_timeframe)
 
     rr = (
         f"1:{signal.risk_reward:.2f}"
@@ -365,6 +416,7 @@ def format_signal(result):
     return (
         f"{emoji} <b>FOREX SIGNALS {VERSION}</b>\n"
         f"Signal turi: <b>{signal_type}</b>\n"
+        f"{signal_time}\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"Instrument: <b>{html.escape(signal.symbol)}</b>\n"
         f"Yo'nalish: <b>{signal.side}</b>\n"
@@ -416,9 +468,14 @@ def format_public_signal(result, candles_by_timeframe=None):
         candles_by_timeframe,
     )
 
+    strategy_label = get_strategy_label(signal.timeframe)
+    signal_time = get_signal_time_text(candles_by_timeframe)
+
     return (
         f"{emoji} <b>{html.escape(signal.symbol)} "
         f"{html.escape(signal.side)}</b>\n"
+        f"Signal turi: <b>{strategy_label}</b>\n"
+        f"{signal_time}\n"
         f"Kirish zonasi: <code>{entry_zone}</code>\n"
         f"SL: <code>{format_price(signal.symbol, signal.stop_loss)}</code>\n"
         f"TP: <code>{format_price(signal.symbol, signal.take_profit)}</code>"
@@ -427,7 +484,7 @@ def format_public_signal(result, candles_by_timeframe=None):
 
 def format_signal_for_user(result, user_id, candles_by_timeframe=None):
     if str(user_id).strip() == str(ADMIN_ID).strip():
-        return format_signal(result)
+        return format_signal(result, candles_by_timeframe)
 
     return format_public_signal(
         result,
@@ -510,6 +567,7 @@ def _normalize_results(value):
 
     try:
         return list(value)
+
     except TypeError as exc:
         raise RuntimeError(
             "Signal engine noto'g'ri natija qaytardi."
@@ -654,6 +712,7 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
             if changed:
                 try:
                     state_sha = save_state(state, state_sha)
+
                 except Exception as exc:
                     raise StatePersistenceError(
                         "Trade kuzatuv holatini saqlab bo'lmadi."
@@ -681,6 +740,7 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
         if outcome == "TP":
             result_text = "🟢 TAKE PROFIT"
             hit_price = trade["take_profit"]
+
         else:
             result_text = "🔴 STOP LOSS"
             hit_price = trade["stop_loss"]
@@ -725,6 +785,7 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
 
             try:
                 state_sha = save_state(state, state_sha)
+
             except Exception as exc:
                 raise StatePersistenceError(
                     "TP/SL xabari yuborildi, lekin state saqlanmadi."
@@ -744,6 +805,7 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
 
                 try:
                     state_sha = save_state(state, state_sha)
+
                 except Exception as exc:
                     raise StatePersistenceError(
                         "Yopilgan trade holatini saqlab bo'lmadi."
@@ -778,8 +840,10 @@ def deliver_one_signal(result, candles, state, state_sha, users, stats):
 
     if signal.side == "BUY":
         stats["buy"] += 1
+
     elif signal.side == "SELL":
         stats["sell"] += 1
+
     else:
         raise RuntimeError(
             f"Noma'lum signal: {signal.side}"
@@ -803,7 +867,7 @@ def deliver_one_signal(result, candles, state, state_sha, users, stats):
     if not TELEGRAM_ENABLED:
         logger.info(
             "[DRY RUN]\n%s",
-            format_signal(result),
+            format_signal(result, candles),
         )
         return state_sha
 
@@ -820,6 +884,7 @@ def deliver_one_signal(result, candles, state, state_sha, users, stats):
 
         try:
             state_sha = save_state(state, state_sha)
+
         except Exception as exc:
             raise StatePersistenceError(
                 "Yangi signal va trade holatini saqlab bo'lmadi."
@@ -877,6 +942,7 @@ def deliver_one_signal(result, candles, state, state_sha, users, stats):
 
         try:
             state_sha = save_state(state, state_sha)
+
         except Exception as exc:
             logger.exception("[STATE SAVE ERROR]")
 
@@ -925,6 +991,7 @@ def main():
             raise RuntimeError(
                 "Tasdiqlangan foydalanuvchilar topilmadi."
             )
+
     else:
         state = {
             "signals": {},
