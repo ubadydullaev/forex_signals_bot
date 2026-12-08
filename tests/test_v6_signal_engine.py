@@ -1,4 +1,3 @@
-
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +10,9 @@ class TestV6SignalEngine(unittest.TestCase):
 
     SYMBOL = "EURUSD"
 
-    def make_candles(self, count=200, closed=True):
+    # Production signal engine requires 1000 candles.
+    # Tests use the same minimum rather than weakening production checks.
+    def make_candles(self, count=1000, closed=True):
         candles = []
 
         for i in range(count):
