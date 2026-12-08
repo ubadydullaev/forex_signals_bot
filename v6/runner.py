@@ -396,7 +396,11 @@ def format_signal(result, candles_by_timeframe=None):
     signal = result.signal
 
     emoji = "🟢" if signal.side == "BUY" else "🔴"
-    signal_type = get_strategy_label(signal.timeframe)
+
+    # Ba'zi eski test obyektlari va tashqi chaqiruvlarda timeframe
+    # maydoni bo'lmasligi mumkin. Bunday holatda asosiy M15 deb olinadi.
+    timeframe = getattr(signal, "timeframe", "M15")
+    signal_type = get_strategy_label(timeframe)
     signal_time = get_signal_time_text(candles_by_timeframe)
 
     rr = (
@@ -420,7 +424,7 @@ def format_signal(result, candles_by_timeframe=None):
         f"━━━━━━━━━━━━━━━━━━\n"
         f"Instrument: <b>{html.escape(signal.symbol)}</b>\n"
         f"Yo'nalish: <b>{signal.side}</b>\n"
-        f"Timeframe: <b>{html.escape(signal.timeframe)}</b>\n"
+        f"Timeframe: <b>{html.escape(str(timeframe))}</b>\n"
         f"Entry: <code>{format_price(signal.symbol, signal.entry)}</code>\n"
         f"Stop Loss: <code>{format_price(signal.symbol, signal.stop_loss)}</code>\n"
         f"Take Profit: <code>{format_price(signal.symbol, signal.take_profit)}</code>\n"
@@ -468,7 +472,9 @@ def format_public_signal(result, candles_by_timeframe=None):
         candles_by_timeframe,
     )
 
-    strategy_label = get_strategy_label(signal.timeframe)
+    # timeframe bo'lmagan test/legacy obyektlar uchun xavfsiz default.
+    timeframe = getattr(signal, "timeframe", "M15")
+    strategy_label = get_strategy_label(timeframe)
     signal_time = get_signal_time_text(candles_by_timeframe)
 
     return (
