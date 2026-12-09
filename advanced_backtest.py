@@ -1,288 +1,287 @@
+"""Advanced Strategy historical backtest.
 
-import os
+Uses closed candles only, next-bar-open entries, conservative intrabar fills,
+matched V6 instruments, and the repository's broker cost table when available.
+This is a research backtest only; it never places orders.
+"""
+from __future__ import annotations
+
+import bisect
+import csv
 import json
-import math
 import logging
+import math
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import pandas as pd
+import requests
 
 from advanced_analysis import analyze_advanced
-from btc_data import get_btc_candles
 
-
-SYMBOLS = [
-    "XAUUSD", "EURUSD", "GBPUSD", "USDJPY",
-    "AUDUSD", "USDCAD", "USDCHF", "US500",
-    "BTCUSD", "DE30", "XAGUSD", "BRENT",
-]
-
+# Keep the research universe aligned with v6/config.py.
+SYMBOLS = ["XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "BTCUSD", "ETHUSD"]
 DUKASCOPY_SYMBOLS = {
     "XAUUSD": "xauusd",
+    "XAGUSD": "xagusd",
     "EURUSD": "eurusd",
     "GBPUSD": "gbpusd",
-    "USDJPY": "usdjpy",
-    "AUDUSD": "audusd",
-    "USDCAD": "usdcad",
-    "USDCHF": "usdchf",
-    "US500": "usa500idxusd",
-    "DE30": "deuidxeur",
-    "XAGUSD": "xagusd",
-    "BRENT": "brentcmdusd",
 }
-
 TIMEFRAMES = {
-    "M15": ("15m", 15 * 60 * 1000),
-    "M30": ("30m", 30 * 60 * 1000),
-    "H1": ("1h", 60 * 60 * 1000),
-    "H4": ("4h", 4 * 60 * 60 * 1000),
-    "D1": ("1d", 24 * 60 * 60 * 1000),
+    "M30": ("m30", 30 * 60 * 1000, 1000),
+    "H1": ("h1", 60 * 60 * 1000, 1000),
+    "H4": ("h4", 4 * 60 * 60 * 1000, 700),
+    "D1": ("d1", 24 * 60 * 60 * 1000, 500),
 }
-
-MAX_TEST_BARS = 10000
+TEST_TIMEFRAMES = ("M30", "H1")
+MAX_TEST_BARS = 900
 MAX_HOLD_BARS = 100
 MIN_HISTORY = 220
+BINANCE_URL = "https://data-api.binance.vision/api/v3/klines"
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 
-def get_history(symbol, interval):
-    if symbol == "BTCUSD":
-        return get_btc_candles(interval, limit=1000)
+def _valid_candle(item: dict[str, Any], timestamp: int) -> dict[str, float | int] | None:
+    try:
+        row = {
+            "timestamp": int(timestamp),
+            "open": float(item["open"]),
+            "high": float(item["high"]),
+            "low": float(item["low"]),
+            "close": float(item["close"]),
+        }
+        values = (row["open"], row["high"], row["low"], row["close"])
+        if not all(math.isfinite(x) and x > 0 for x in values):
+            return None
+        if row["high"] < max(row["open"], row["close"], row["low"]):
+            return None
+        if row["low"] > min(row["open"], row["close"], row["high"]):
+            return None
+        return row
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
 
-    tf_map = {
-        "15m": ("m15", 7),
-        "30m": ("m30", 180),
-        "1h": ("h1", 180),
-        "4h": ("h4", 180),
-        "1d": ("d1", 500),
-    }
 
-    dukascopy_tf, days = tf_map[interval]
-    instrument = DUKASCOPY_SYMBOLS[symbol]
-
-    now = datetime.now(timezone.utc)
-    start = (now - timedelta(days=days)).strftime("%Y-%m-%d")
-    end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    os.makedirs("download", exist_ok=True)
-    filename = (
-        f"backtest_{instrument}_{dukascopy_tf}_"
-        f"{now.strftime('%Y%m%d%H%M%S')}"
+def get_crypto_history(symbol: str, interval: str, limit: int) -> list[dict[str, Any]]:
+    """Fetch closed Binance spot candles for BTCUSD/ETHUSD (USDT proxy)."""
+    pair = {"BTCUSD": "BTCUSDT", "ETHUSD": "ETHUSDT"}[symbol]
+    response = requests.get(
+        BINANCE_URL,
+        params={"symbol": pair, "interval": interval, "limit": min(limit, 1000)},
+        timeout=30,
+        headers={"User-Agent": "ForexSignalsBot-AdvancedBacktest/2.0"},
     )
-    output = os.path.abspath(
-        os.path.join("download", filename + ".json")
-    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, list):
+        raise RuntimeError(f"Binance {symbol} {interval}: noto'g'ri javob")
 
-    command = [
-        "npx", "--no-install", "dukascopy-node",
-        "-i", instrument,
-        "-from", start,
-        "-to", end,
-        "-t", dukascopy_tf,
-        "-f", "json",
-        "-dir", os.path.abspath("download"),
-        "-fn", filename,
-        "--cache",
-        "--retries", "3",
-    ]
-
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        timeout=240,
-    )
-
-    if result.returncode != 0:
-        raise RuntimeError(
-            (result.stderr or result.stdout or "Dukascopy xatosi")[-2000:]
-        )
-
-    if not os.path.exists(output):
-        raise RuntimeError("Tarixiy JSON fayl topilmadi")
-
-    with open(output, "r", encoding="utf-8") as file:
-        raw = json.load(file)
-
-    candle_ms = TIMEFRAMES[{
-        "m15": "M15",
-        "m30": "M30",
-        "h1": "H1",
-        "h4": "H4",
-        "d1": "D1",
-    }[dukascopy_tf]][1]
-
-    now_ms = int(now.timestamp() * 1000)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    duration_ms = TIMEFRAMES[{"30m": "M30", "1h": "H1", "4h": "H4", "1d": "D1"}[interval]][1]
     unique = {}
-
-    for item in raw:
+    for item in payload:
         try:
-            ts = int(item["timestamp"])
-            if ts + candle_ms > now_ms:
+            ts = int(item[0])
+            if ts + duration_ms > now_ms:
                 continue
-
-            candle = {
-                "timestamp": ts,
-                "open": float(item["open"]),
-                "high": float(item["high"]),
-                "low": float(item["low"]),
-                "close": float(item["close"]),
-            }
-
-            prices = [
-                candle["open"], candle["high"],
-                candle["low"], candle["close"],
-            ]
-
-            if not all(math.isfinite(x) and x > 0 for x in prices):
-                continue
-            if candle["high"] < max(candle["open"], candle["close"], candle["low"]):
-                continue
-            if candle["low"] > min(candle["open"], candle["close"], candle["high"]):
-                continue
-
-            unique[ts] = candle
-        except (KeyError, TypeError, ValueError, OverflowError):
+            candle = _valid_candle(
+                {"open": item[1], "high": item[2], "low": item[3], "close": item[4]}, ts
+            )
+            if candle:
+                unique[ts] = candle
+        except (IndexError, TypeError, ValueError, OverflowError):
             continue
-
     candles = sorted(unique.values(), key=lambda x: x["timestamp"])
-
     if len(candles) < MIN_HISTORY:
-        raise RuntimeError(f"Tarixiy shamlar yetarli emas: {len(candles)}")
-
+        raise RuntimeError(f"{symbol} {interval}: yopilgan sham yetarli emas ({len(candles)})")
     return candles
 
 
-def higher_timeframes_for(tf):
-    if tf in ("M15", "M30"):
-        return ["H1", "H4", "D1"]
-    if tf == "H1":
-        return ["H4", "D1"]
-    return ["D1"]
+def get_dukascopy_history(symbol: str, tf: str, interval: str, limit: int) -> list[dict[str, Any]]:
+    instrument = DUKASCOPY_SYMBOLS[symbol]
+    duration_ms = TIMEFRAMES[tf][1]
+    # Forex trading days are fewer than calendar days; include a generous buffer.
+    calendar_days = max(30, math.ceil(limit * duration_ms / 86_400_000 * 1.65) + 5)
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=calendar_days)).strftime("%Y-%m-%d")
+    end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    os.makedirs("download", exist_ok=True)
+    filename = f"adv_{instrument}_{interval}_{now.strftime('%Y%m%d%H%M%S%f')}"
+    output = os.path.abspath(os.path.join("download", filename + ".json"))
+    command = [
+        "npx", "--no-install", "dukascopy-node", "-i", instrument,
+        "-from", start, "-to", end, "-t", interval,
+        "-f", "json", "-dir", os.path.abspath("download"), "-fn", filename,
+        "--cache", "--retries", "3",
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "Dukascopy xatosi")[-1800:]
+        raise RuntimeError(detail)
+    if not os.path.isfile(output):
+        raise RuntimeError("Dukascopy JSON fayli topilmadi")
+    with open(output, "r", encoding="utf-8") as handle:
+        raw = json.load(handle)
+    if not isinstance(raw, list):
+        raise RuntimeError("Dukascopy JSON formati noto'g'ri")
+
+    now_ms = int(now.timestamp() * 1000)
+    unique = {}
+    for item in raw:
+        try:
+            ts = int(item["timestamp"])
+            if ts + duration_ms > now_ms:
+                continue
+            candle = _valid_candle(item, ts)
+            if candle:
+                unique[ts] = candle
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    candles = sorted(unique.values(), key=lambda x: x["timestamp"])
+    if len(candles) < MIN_HISTORY:
+        raise RuntimeError(f"{symbol} {tf}: sham yetarli emas ({len(candles)})")
+    return candles[-limit:]
 
 
-def make_frame(candles):
+def get_history(symbol: str, tf: str) -> list[dict[str, Any]]:
+    interval, _, limit = TIMEFRAMES[tf]
+    if symbol in ("BTCUSD", "ETHUSD"):
+        return get_crypto_history(symbol, interval, limit)
+    return get_dukascopy_history(symbol, tf, interval, limit)
+
+
+def higher_timeframes_for(tf: str) -> list[str]:
+    return ["H1", "H4", "D1"] if tf == "M30" else ["H4", "D1"]
+
+
+def make_frame(candles: list[dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(candles).reset_index(drop=True)
 
 
-def run_one_backtest(symbol, tf, histories):
+def load_costs() -> dict[str, dict[str, float]]:
+    path = os.path.join("v6", "broker_costs.csv")
+    costs: dict[str, dict[str, float]] = {}
+    if not os.path.isfile(path):
+        logging.warning("v6/broker_costs.csv topilmadi; natijalar faqat gross R bo'ladi")
+        return costs
+    with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            try:
+                costs[row["symbol"].strip()] = {
+                    "spread_price": float(row.get("spread_price") or 0),
+                    "slippage_price": float(row.get("slippage_price") or 0),
+                    "commission_r": float(row.get("commission_r") or 0),
+                }
+            except (KeyError, TypeError, ValueError):
+                logging.warning("Broker cost qatori o'qilmadi: %s", row)
+    return costs
+
+
+def _net_cost_r(symbol: str, risk: float, costs: dict[str, dict[str, float]]) -> float | None:
+    row = costs.get(symbol)
+    if row is None or risk <= 0:
+        return None
+    # CSV spread_price is treated as one full round-trip spread; slippage is per side.
+    price_cost = row["spread_price"] + 2.0 * row["slippage_price"]
+    return price_cost / risk + row["commission_r"]
+
+
+def _exit_on_bar(direction: str, bar: dict[str, Any], stop: float, target: float):
+    op, hi, lo = float(bar["open"]), float(bar["high"]), float(bar["low"])
+    if direction == "BUY":
+        if op <= stop:
+            return "SL", op  # adverse gap: fill at the worse open
+        if op >= target:
+            return "TP", target  # conservative target fill, not improved open
+        hit_sl, hit_tp = lo <= stop, hi >= target
+    else:
+        if op >= stop:
+            return "SL", op
+        if op <= target:
+            return "TP", target
+        hit_sl, hit_tp = hi >= stop, lo <= target
+    # OHLC cannot tell which level was hit first; choose SL when both were touched.
+    if hit_sl:
+        return "SL", stop
+    if hit_tp:
+        return "TP", target
+    return None
+
+
+def run_one_backtest(symbol: str, tf: str, histories: dict[str, list[dict[str, Any]]], costs):
     candles = histories.get(tf, [])
     if len(candles) < MIN_HISTORY + 2:
         return []
-
-    entry_ms = TIMEFRAMES[tf][1]
-    required_htfs = higher_timeframes_for(tf)
-    trades = []
+    duration_ms = TIMEFRAMES[tf][1]
+    required = higher_timeframes_for(tf)
+    htf_index = {}
+    for htf in required:
+        htf_candles = histories.get(htf, [])
+        htf_duration = TIMEFRAMES[htf][1]
+        close_times = [c["timestamp"] + htf_duration for c in htf_candles]
+        htf_index[htf] = (htf_candles, close_times)
 
     first = max(MIN_HISTORY, len(candles) - MAX_TEST_BARS - 1)
-    last = len(candles) - 1
-
+    trades = []
     next_free_index = first
-    for i in range(first, last):
+    for i in range(first, len(candles) - 1):
         if i < next_free_index:
             continue
-        signal_candle = candles[i]
-        signal_close_time = signal_candle["timestamp"] + entry_ms
-
-        entry_history = candles[:i + 1]
+        signal_close_time = candles[i]["timestamp"] + duration_ms
         higher = {}
-
-        for htf in required_htfs:
-            htf_ms = TIMEFRAMES[htf][1]
-            htf_candles = histories.get(htf, [])
-
-            closed = [
-                c for c in htf_candles
-                if c["timestamp"] + htf_ms <= signal_close_time
-            ]
-
+        for htf, (htf_candles, close_times) in htf_index.items():
+            end = bisect.bisect_right(close_times, signal_close_time)
+            closed = htf_candles[:end]
             if len(closed) >= 60:
                 higher[htf] = make_frame(closed)
-
         try:
             result = analyze_advanced(
-                entry_df=make_frame(entry_history),
+                entry_df=make_frame(candles[: i + 1]),
                 higher_timeframes=higher,
             )
         except Exception as exc:
-            logging.warning(
-                "%s %s bar %s tahlil xatosi: %s",
-                symbol, tf, i, exc,
-            )
+            logging.warning("%s %s bar %s tahlil xatosi: %s", symbol, tf, i, exc)
             continue
 
         direction = result.get("signal")
         stop = result.get("stop_loss")
         target = result.get("take_profit")
-
         if direction not in ("BUY", "SELL") or stop is None or target is None:
             continue
 
-        # Signal yopilgandan keyingi sham ochilishida kirish.
         entry_bar = candles[i + 1]
         entry = float(entry_bar["open"])
-        stop = float(stop)
-        target = float(target)
-
+        stop, target = float(stop), float(target)
+        # Do not accept a gap that has already invalidated the planned trade.
         if direction == "BUY":
+            if not stop < entry < target:
+                continue
             risk = entry - stop
-            if risk <= 0:
-                continue
         else:
+            if not target < entry < stop:
+                continue
             risk = stop - entry
-            if risk <= 0:
-                continue
+        if not math.isfinite(risk) or risk <= 0:
+            continue
 
-        outcome = "TIMEOUT"
-        exit_price = None
-        exit_index = None
-
-        for j in range(i + 1, min(len(candles), i + 1 + MAX_HOLD_BARS)):
-            bar = candles[j]
-            high = float(bar["high"])
-            low = float(bar["low"])
-
-            if direction == "BUY":
-                hit_sl = low <= stop
-                hit_tp = high >= target
-            else:
-                hit_sl = high >= stop
-                hit_tp = low <= target
-
-            # OHLC ichida qaysi daraja avval tegilgani noma'lum.
-            # Ikkalasi tegsa, konservativ ravishda SL deb olinadi.
-            if hit_sl:
-                outcome = "SL"
-                exit_price = stop
+        outcome, exit_price, exit_index = "TIMEOUT", None, None
+        last_index = min(len(candles) - 1, i + MAX_HOLD_BARS)
+        for j in range(i + 1, last_index + 1):
+            hit = _exit_on_bar(direction, candles[j], stop, target)
+            if hit:
+                outcome, exit_price = hit
                 exit_index = j
                 break
-
-            if hit_tp:
-                outcome = "TP"
-                exit_price = target
-                exit_index = j
-                break
-
         if exit_price is None:
-            final_index = min(
-                len(candles) - 1,
-                i + MAX_HOLD_BARS,
-            )
-            if final_index <= i:
-                continue
-            exit_index = final_index
-            exit_price = float(candles[final_index]["close"])
+            exit_index = last_index
+            exit_price = float(candles[last_index]["close"])
 
-        if direction == "BUY":
-            r_multiple = (exit_price - entry) / risk
-        else:
-            r_multiple = (entry - exit_price) / risk
-
+        gross_r = ((exit_price - entry) / risk) if direction == "BUY" else ((entry - exit_price) / risk)
+        estimated_cost_r = _net_cost_r(symbol, risk, costs)
+        net_r = gross_r - estimated_cost_r if estimated_cost_r is not None else None
         trades.append({
             "symbol": symbol,
             "timeframe": tf,
@@ -292,121 +291,117 @@ def run_one_backtest(symbol, tf, histories):
             "entry": entry,
             "stop": stop,
             "target": target,
-            "exit": exit_price,
+            "exit": float(exit_price),
             "outcome": outcome,
-            "r": r_multiple,
+            "risk_price": risk,
+            "gross_r": gross_r,
+            "estimated_cost_r": estimated_cost_r,
+            "net_r": net_r,
+            "cost_status": "ESTIMATED" if estimated_cost_r is not None else "UNKNOWN",
         })
         next_free_index = exit_index
     return trades
 
 
-def max_drawdown(r_values):
-    equity = 0.0
-    peak = 0.0
-    worst = 0.0
-
-    for value in r_values:
+def max_drawdown(values: list[float]) -> float:
+    equity = peak = worst = 0.0
+    for value in values:
         equity += value
         peak = max(peak, equity)
         worst = min(worst, equity - peak)
-
     return worst
 
 
-def print_report(all_trades):
-    print("\n" + "=" * 72)
-    print("ADVANCED STRATEGY — TARIXIY BACKTEST HISOBOTI")
-    print("=" * 72)
+def profit_factor(values: list[float]) -> float | None:
+    gains = sum(x for x in values if x > 0)
+    losses = abs(sum(x for x in values if x < 0))
+    if losses == 0:
+        return math.inf if gains > 0 else None
+    return gains / losses
 
+
+def _fmt_pf(value):
+    if value is None:
+        return "N/A"
+    return "INF" if math.isinf(value) else f"{value:.2f}"
+
+
+def print_report(all_trades: list[dict[str, Any]]):
+    print("\n" + "=" * 96)
+    print("ADVANCED STRATEGY — V6 INSTRUMENTS — EXECUTION-AWARE BACKTEST")
+    print("=" * 96)
     if not all_trades:
-        print("Signal topilmadi. Natija chiqarish uchun savdolar yetarli emas.")
+        print("Savdo topilmadi. Ma'lumot manbalari va strategiya filtrlarini tekshiring.")
         return
 
-    groups = {}
+    print(f"{'SYMBOL':<9} {'TF':<5} {'N':>5} {'WIN%':>7} {'TP':>5} {'SL':>5} {'TIME':>5} {'GROSS R':>10} {'NET R*':>10}")
+    print("-" * 96)
+    for symbol in SYMBOLS:
+        for tf in TEST_TIMEFRAMES:
+            rows = [t for t in all_trades if t["symbol"] == symbol and t["timeframe"] == tf]
+            if not rows:
+                continue
+            wins = sum(t["outcome"] == "TP" for t in rows)
+            losses = sum(t["outcome"] == "SL" for t in rows)
+            timeouts = sum(t["outcome"] == "TIMEOUT" for t in rows)
+            gross = [float(t["gross_r"]) for t in rows]
+            net_rows = [t for t in rows if t["net_r"] is not None]
+            net = [float(t["net_r"]) for t in net_rows]
+            net_label = f"{sum(net):.2f}" if len(net_rows) == len(rows) else "PARTIAL"
+            print(f"{symbol:<9} {tf:<5} {len(rows):>5} {wins/len(rows)*100:>6.1f}% {wins:>5} {losses:>5} {timeouts:>5} {sum(gross):>10.2f} {net_label:>10}")
 
-    for trade in all_trades:
-        key = (trade["symbol"], trade["timeframe"])
-        groups.setdefault(key, []).append(trade)
-
-    print(
-        f"{'SYMBOL':<9} {'TF':<5} {'N':>5} "
-        f"{'WIN%':>8} {'TP':>5} {'SL':>5} "
-        f"{'TIME':>5} {'TOTAL R':>10} {'MAX DD':>9}"
-    )
-    print("-" * 72)
-
-    for (symbol, tf), trades in sorted(groups.items()):
-        wins = sum(t["outcome"] == "TP" for t in trades)
-        losses = sum(t["outcome"] == "SL" for t in trades)
-        timeouts = sum(t["outcome"] == "TIMEOUT" for t in trades)
-        total = len(trades)
-        win_rate = wins / total * 100 if total else 0
-        r_values = [t["r"] for t in trades]
-        total_r = sum(r_values)
-        drawdown = max_drawdown(r_values)
-
-        print(
-            f"{symbol:<9} {tf:<5} {total:>5} "
-            f"{win_rate:>7.1f}% {wins:>5} {losses:>5} "
-            f"{timeouts:>5} {total_r:>10.2f} {drawdown:>9.2f}"
-        )
-
-    values = [t["r"] for t in all_trades]
     wins = sum(t["outcome"] == "TP" for t in all_trades)
-
-    print("-" * 72)
+    gross = [float(t["gross_r"]) for t in all_trades]
+    priced = [t for t in all_trades if t["net_r"] is not None]
+    net = [float(t["net_r"]) for t in priced]
+    print("-" * 96)
     print(f"Jami savdolar: {len(all_trades)}")
-    print(f"Win rate: {wins / len(all_trades) * 100:.2f}%")
-    print(f"Jami natija: {sum(values):.2f}R")
-    print(f"O'rtacha natija: {sum(values) / len(values):.3f}R")
-    print(f"Max drawdown: {max_drawdown(values):.2f}R")
-
+    print(f"TP / SL / TIMEOUT: {wins} / {sum(t['outcome']=='SL' for t in all_trades)} / {sum(t['outcome']=='TIMEOUT' for t in all_trades)}")
+    print(f"Win rate (TP / barcha savdolar): {wins / len(all_trades) * 100:.2f}%")
+    print(f"Gross natija: {sum(gross):.2f}R | Gross PF: {_fmt_pf(profit_factor(gross))} | Gross DD: {max_drawdown(gross):.2f}R")
+    if priced:
+        print(f"Net natija (xarajati ma'lum {len(priced)}/{len(all_trades)} savdo): {sum(net):.2f}R")
+        print(f"Net PF: {_fmt_pf(profit_factor(net))} | Net DD: {max_drawdown(net):.2f}R")
+    else:
+        print("Net natija: hisoblanmadi — broker xarajatlari yo'q.")
+    if len(priced) != len(all_trades):
+        print("DIQQAT: xarajatlari noma'lum savdolar net umumiy natijaga qo'shilmadi.")
+    print("* Net xarajatlar v6/broker_costs.csv qiymatlariga asoslangan taxmin; broker ijrosi bilan tasdiqlanmagan.")
+    print("Crypto ma'lumotlari Binance spot (USDT), broker CFD kotirovkasi bilan farq qilishi mumkin.")
+    print("OHLC ichida TP va SL ikkalasi tegsa, konservativ ravishda SL hisoblanadi.")
+    print("Bu tarixiy simulyatsiya; real savdoda foyda kafolatlamaydi.")
     os.makedirs("backtest_results", exist_ok=True)
     output = os.path.join("backtest_results", "advanced_trades.csv")
     pd.DataFrame(all_trades).to_csv(output, index=False)
-
-    print(f"To'liq savdolar CSV faylida: {output}")
-    print("=" * 72)
+    print(f"CSV: {output}")
+    print("=" * 96)
 
 
 def main():
-    logging.info("Advanced backtest boshlandi")
+    logging.info("Advanced execution-aware backtest boshlandi")
     all_trades = []
-
+    costs = load_costs()
     for symbol in SYMBOLS:
         histories = {}
-
-        for tf, (interval, _) in TIMEFRAMES.items():
+        for tf in TIMEFRAMES:
             try:
-                histories[tf] = get_history(symbol, interval)
-                logging.info(
-                    "%s %s: %s sham",
-                    symbol, tf, len(histories[tf]),
-                )
+                histories[tf] = get_history(symbol, tf)
+                logging.info("%s %s: %s yopilgan sham", symbol, tf, len(histories[tf]))
             except Exception as exc:
-                logging.warning(
-                    "%s %s tarix olinmadi: %s",
-                    symbol, tf, exc,
-                )
-
-        for tf in ("M30", "H1"):
+                logging.warning("%s %s tarix olinmadi: %s", symbol, tf, exc)
+        for tf in TEST_TIMEFRAMES:
             if tf not in histories:
+                logging.warning("%s %s: test o'tkazilmadi — asosiy tarix yo'q", symbol, tf)
                 continue
-
             try:
-                trades = run_one_backtest(symbol, tf, histories)
+                trades = run_one_backtest(symbol, tf, histories, costs)
                 all_trades.extend(trades)
-                logging.info(
-                    "%s %s: %s ta savdo",
-                    symbol, tf, len(trades),
-                )
+                logging.info("%s %s: %s ta savdo", symbol, tf, len(trades))
             except Exception:
                 logging.exception("%s %s backtest xatosi", symbol, tf)
-
     print_report(all_trades)
     logging.info("Advanced backtest yakunlandi")
 
 
 if __name__ == "__main__":
     main()
-  
