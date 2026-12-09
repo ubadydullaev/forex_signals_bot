@@ -12,6 +12,7 @@ import requests
 from .config import SYMBOLS, TIMEFRAMES
 from .data_pipeline import get_verified_market_data
 from .signal_engine import analyze_symbol
+from .performance import format_trade_performance_report
 
 
 VERSION = "V6"
@@ -392,7 +393,7 @@ def format_signal(result, candles_by_timeframe=None):
         f"Stop Loss: <code>{format_price(signal.symbol, signal.stop_loss)}</code>\n"
         f"Take Profit: <code>{format_price(signal.symbol, signal.take_profit)}</code>\n"
         f"Risk/Reward: <b>{rr}</b>\n"
-        f"Texnik baho: <b>{confidence:.2f}%</b>\n"
+        f"Texnik ball: <b>{confidence:.2f}/100</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"MTF yo'nalishi: <b>{html.escape(str(result.trend))}</b>\n"
         f"MTF mosligi: <b>{strength:.2f}%</b>\n"
@@ -1131,6 +1132,11 @@ def main():
 
     logger.info("=" * 60)
     logger.info("V6 YAKUNIY NATIJA: %s", stats)
+    logger.info("=" * 60)
+
+    # Yangi performance hisoboti.
+    logger.info("=" * 60)
+    logger.info("%s", format_trade_performance_report(state))
     logger.info("=" * 60)
 
     return stats
