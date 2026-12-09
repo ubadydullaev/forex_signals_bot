@@ -957,7 +957,7 @@ def _fetch_lse(symbol, timeframe, limit):
     candles = get_lse_candles(
         symbol=symbol,
         timeframe=timeframe,
-        limit=min(limit, 250),
+        limit=limit,
     )
 
     if not isinstance(candles, list):
@@ -984,7 +984,7 @@ def _fetch_lse(symbol, timeframe, limit):
         normalized,
         timeframe,
         "lse",
-        min(limit, 250),
+        limit,
         symbol,
     )
 def _fetch_forexsb(symbol, timeframe, limit):
@@ -1031,10 +1031,10 @@ def get_candles(symbol, timeframe, limit=1000):
     errors = {}
 
     providers = [
-        ("LSE", _fetch_lse),
-        ("ForexSB", _fetch_forexsb),
-        ("Dukascopy", _fetch_dukascopy),
-        ("Twelve Data", _fetch_twelve_data_with_cache),
+       ("Dukascopy", _fetch_dukascopy),
+       ("ForexSB", _fetch_forexsb),
+       ("LSE", _fetch_lse),
+       ("Twelve Data", _fetch_twelve_data_with_cache),
     ]
 
     for provider_name, provider_function in providers:
