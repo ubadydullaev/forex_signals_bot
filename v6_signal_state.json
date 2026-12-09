@@ -227,16 +227,16 @@
       "stop_loss": 1416.2073054348273,
       "take_profit": 1388.0390418477593,
       "entry_timestamp": 1796786100000,
-      "last_checked_timestamp": 1796787000000,
+      "last_checked_timestamp": 1796787900000,
       "watch_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
       "notified_to": [],
-      "outcome": null,
-      "hit_timestamp": null,
-      "status": "OPEN"
+      "outcome": "SL",
+      "hit_timestamp": 1796787900000,
+      "status": "CLOSING"
     },
     "ETHUSD|M15|1796787000000|SELL": {
       "symbol": "ETHUSD",
