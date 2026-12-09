@@ -166,7 +166,7 @@ class TestV6DataPipeline(unittest.TestCase):
             ) as mock_forexsb:
                 with self.assertRaisesRegex(
                     RuntimeError,
-                    "manbasiga mos",
+                    "bloklandi",
                 ):
                     get_verified_market_data(
                         "EURUSD", "M30", 1000
