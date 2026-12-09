@@ -1,4 +1,3 @@
-
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -115,6 +114,23 @@ class TestV6DataPipeline(unittest.TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 get_verified_market_data("BTCUSD", "M15", 1000)
+
+    def test_stale_m15_history_is_rejected(self):
+        candles = self.make_candles(1000, "M15", "forexsb")
+        duration = data_adapter.TIMEFRAME_SETTINGS["M15"]["duration_ms"]
+
+        for candle in candles:
+            candle.timestamp -= 12 * duration
+
+        with patch.object(data_adapter, "_inspect_candle_gaps", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "Eskirgan ma'lumot"):
+                _validate_history("XAUUSD", "M15", candles, 1000)
+
+    def test_recent_m15_history_passes_freshness_check(self):
+        candles = self.make_candles(1000, "M15", "forexsb")
+
+        with patch.object(data_adapter, "_inspect_candle_gaps", return_value=[]):
+            _validate_history("XAUUSD", "M15", candles, 1000)
 
     def test_multiple_old_isolated_d1_gaps_are_accepted(self):
         candles = self.make_candles(1000, "D1", "forexsb")
