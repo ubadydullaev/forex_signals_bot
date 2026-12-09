@@ -396,16 +396,16 @@
       "stop_loss": 1426.584710161726,
       "take_profit": 1402.672934757411,
       "entry_timestamp": 1796798700000,
-      "last_checked_timestamp": 1796798700000,
+      "last_checked_timestamp": 1796799600000,
       "watch_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
       "notified_to": [],
-      "outcome": null,
-      "hit_timestamp": null,
-      "status": "OPEN"
+      "outcome": "SL",
+      "hit_timestamp": 1796799600000,
+      "status": "CLOSING"
     }
   }
 }
