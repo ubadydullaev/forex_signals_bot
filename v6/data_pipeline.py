@@ -1,4 +1,3 @@
-
 import logging
 import warnings
 from datetime import datetime, timezone
@@ -10,8 +9,17 @@ from .models import MarketData
 logger = logging.getLogger("V6.DATA")
 
 MINIMUM_HISTORY = 1000
-MAX_FX_DATA_AGE_HOURS = 72
 OLD_GAP_AGE_DAYS = 30
+
+# V6 M15 signal freshness is deliberately strict. Higher timeframes
+# receive wider windows because a new closed candle appears less often.
+MAX_DATA_AGE_BY_TIMEFRAME_MINUTES = {
+    "M15": 45,
+    "M30": 90,
+    "H1": 180,
+    "H4": 720,
+    "D1": 2160,
+}
 
 # Dukascopy 403 qaytarsa, shu workflow run davomida qayta chaqirilmaydi.
 _DUKASCOPY_BLOCKED = False
@@ -126,20 +134,22 @@ def _validate_history(symbol, timeframe, candles, requested_limit):
 
     age_ms = max(0, now_ms - last_close_time)
     age_hours = age_ms / 3_600_000
+    max_age_minutes = MAX_DATA_AGE_BY_TIMEFRAME_MINUTES[timeframe]
+    max_age_ms = max_age_minutes * 60_000
 
-    if symbol in data_adapter.BINANCE_SYMBOLS:
-        max_age_ms = max(2 * duration_ms, 30 * 60 * 1000)
-    else:
-        max_age_ms = MAX_FX_DATA_AGE_HOURS * 3_600_000
-
+    # Kripto bozorida ham, Forex/metallarda ham eskirgan M15 sham
+    # bilan yangi signal chiqarishga ruxsat berilmaydi.
     if age_ms > max_age_ms:
         raise RuntimeError(
-            f"Eskirgan ma'lumot: oxirgi sham yoshi {age_hours:.2f} soat"
+            f"Eskirgan ma'lumot: oxirgi {timeframe} sham yoshi "
+            f"{age_hours:.2f} soat; ruxsat etilgan maksimum "
+            f"{max_age_minutes} daqiqa"
         )
 
     logger.info(
         "[DATA QUALITY PASS] %s %s | candles=%s | source=%s | "
-        "first=%s | last=%s | age_hours=%.2f | accepted_old_gaps=%s",
+        "first=%s | last=%s | age_hours=%.2f | max_age_minutes=%s | "
+        "accepted_old_gaps=%s",
         symbol,
         timeframe,
         len(candles),
@@ -147,6 +157,7 @@ def _validate_history(symbol, timeframe, candles, requested_limit):
         _format_time(candles[0].timestamp),
         _format_time(last_candle.timestamp),
         age_hours,
+        max_age_minutes,
         len(accepted_gaps),
     )
 
