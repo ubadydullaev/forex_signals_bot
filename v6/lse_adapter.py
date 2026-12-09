@@ -2,7 +2,6 @@
 import logging
 import math
 import os
-
 from datetime import datetime, timezone
 
 from .models import Candle
@@ -11,7 +10,8 @@ from .models import Candle
 logger = logging.getLogger("V6.LSE")
 
 MIN_CANDLES = 220
-MAX_CANDLES = 250
+MAX_CANDLES = 5000
+DEFAULT_CANDLES = 1000
 REQUEST_TIMEOUT = 60
 
 TIMEFRAME_MAP = {
@@ -31,14 +31,8 @@ TIMEFRAME_DURATION_MS = {
 }
 
 FX_SYMBOLS = {
-    "EURUSD": {
-        "symbol": "EUR_USD",
-        "market": "forex",
-    },
-    "GBPUSD": {
-        "symbol": "GBP_USD",
-        "market": "forex",
-    },
+    "EURUSD": {"symbol": "EUR_USD", "market": "forex"},
+    "GBPUSD": {"symbol": "GBP_USD", "market": "forex"},
 }
 
 COMMODITY_SEARCH = {
@@ -67,9 +61,7 @@ def _get_client():
     api_key = os.getenv("LSE_API_KEY", "").strip()
 
     if not api_key:
-        raise RuntimeError(
-            "LSE_API_KEY GitHub Secret topilmadi"
-        )
+        raise RuntimeError("LSE_API_KEY GitHub Secret topilmadi")
 
     try:
         from lse import LSE
@@ -80,7 +72,6 @@ def _get_client():
             retries=2,
             wait_for_limit=True,
         )
-
     except Exception as error:
         raise RuntimeError(
             f"LSE client ishga tushmadi: {error}"
@@ -92,10 +83,8 @@ def _get_client():
 def _parse_timestamp(value):
     if isinstance(value, (int, float)):
         timestamp = int(value)
-
         if timestamp < 100_000_000_000:
             timestamp *= 1000
-
         return timestamp
 
     if not isinstance(value, str) or not value.strip():
@@ -118,7 +107,6 @@ def _extract_pairs(response):
     if isinstance(response, dict):
         for key in ("pairs", "results", "data", "items"):
             value = response.get(key)
-
             if isinstance(value, list):
                 return value
 
@@ -142,7 +130,6 @@ def _resolve_commodity_symbol(client, symbol):
             q=settings["query"],
             limit=100,
         )
-
     except Exception as error:
         raise RuntimeError(
             f"LSE {symbol} katalogini olishda xato: {error}"
@@ -162,17 +149,9 @@ def _resolve_commodity_symbol(client, symbol):
         if not isinstance(item, dict):
             continue
 
-        pair_symbol = str(
-            item.get("symbol", "")
-        ).strip()
-
-        name = str(
-            item.get("name", "")
-        ).strip()
-
-        searchable = (
-            pair_symbol.upper() + " " + name.upper()
-        )
+        pair_symbol = str(item.get("symbol", "")).strip()
+        name = str(item.get("name", "")).strip()
+        searchable = pair_symbol.upper() + " " + name.upper()
 
         if not pair_symbol:
             continue
@@ -232,9 +211,7 @@ def _normalize_rows(rows, symbol, timeframe):
         )
 
     duration_ms = TIMEFRAME_DURATION_MS[timeframe]
-    now_ms = int(
-        datetime.now(timezone.utc).timestamp() * 1000
-    )
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
 
     by_timestamp = {}
 
@@ -243,9 +220,7 @@ def _normalize_rows(rows, symbol, timeframe):
             continue
 
         try:
-            timestamp = _parse_timestamp(
-                item.get("timestamp")
-            )
+            timestamp = _parse_timestamp(item.get("timestamp"))
 
             if timestamp + duration_ms > now_ms:
                 continue
@@ -256,12 +231,7 @@ def _normalize_rows(rows, symbol, timeframe):
             close = float(item["close"])
             volume = float(item.get("volume", 0) or 0)
 
-            prices = (
-                open_price,
-                high,
-                low,
-                close,
-            )
+            prices = (open_price, high, low, close)
 
             if not all(
                 math.isfinite(value) and value > 0
@@ -297,14 +267,13 @@ def _normalize_rows(rows, symbol, timeframe):
             if existing is not None and existing != candle:
                 raise RuntimeError(
                     f"LSE {symbol} {timeframe}: "
-                    f"qarama-qarshi duplicate sham"
+                    "qarama-qarshi duplicate sham"
                 )
 
             by_timestamp[timestamp] = candle
 
         except RuntimeError:
             raise
-
         except (
             KeyError,
             TypeError,
@@ -336,7 +305,11 @@ def _normalize_rows(rows, symbol, timeframe):
     return candles
 
 
-def get_lse_candles(symbol, timeframe, limit=250):
+def get_lse_candles(
+    symbol,
+    timeframe,
+    limit=DEFAULT_CANDLES,
+):
     if timeframe not in TIMEFRAME_MAP:
         raise ValueError(
             f"LSE timeframe qo'llab-quvvatlanmaydi: {timeframe}"
@@ -354,13 +327,13 @@ def get_lse_candles(symbol, timeframe, limit=250):
 
     client = _get_client()
     instrument = _resolve_symbol(client, symbol)
-
     interval = TIMEFRAME_MAP[timeframe]
 
     logger.info(
-        "[LSE DATA] %s %s so'rovi",
+        "[LSE DATA] %s %s | requested=%s",
         symbol,
         timeframe,
+        limit,
     )
 
     try:
@@ -371,7 +344,6 @@ def get_lse_candles(symbol, timeframe, limit=250):
             order="desc",
             market=instrument["market"],
         )
-
     except Exception as error:
         raise RuntimeError(
             f"LSE {symbol} {timeframe} candles xatosi: {error}"
@@ -382,6 +354,15 @@ def get_lse_candles(symbol, timeframe, limit=250):
         symbol=symbol,
         timeframe=timeframe,
     )
+
+    candles = candles[-limit:]
+
+    if len(candles) < MIN_CANDLES:
+        raise RuntimeError(
+            f"LSE {symbol} {timeframe}: "
+            f"so'ralgan limit uchun shamlar yetarli emas "
+            f"({len(candles)}/{limit})"
+        )
 
     logger.info(
         "[LSE DATA OK] %s %s | candles=%s | source=lse",
