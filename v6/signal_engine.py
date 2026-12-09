@@ -9,10 +9,6 @@ from .mtf_analysis import analyze_mtf
 from .validators import validate_market_data, validate_trade
 
 
-# ==========================================
-# V6 SETTINGS
-# ==========================================
-
 MINIMUM_CANDLES = 1000
 MINIMUM_ALIGNMENT = 80.0
 MINIMUM_MTF_COVERAGE = 75.0
@@ -31,10 +27,6 @@ MACD_MOMENTUM_BARS = 4
 MACD_MOMENTUM_CHANGE_THRESHOLD = 0.12
 MINIMUM_ENTRY_CONFIRMATIONS = 3
 
-
-# ==========================================
-# ANALYSIS BATCH
-# ==========================================
 
 class AnalysisBatch:
     def __init__(self, results):
@@ -75,10 +67,6 @@ class AnalysisBatch:
     def __getitem__(self, index):
         return self.results[index]
 
-
-# ==========================================
-# COMMON HELPERS
-# ==========================================
 
 def _last_valid(values) -> Optional[float]:
     if not isinstance(values, (list, tuple)):
@@ -148,10 +136,6 @@ def _macd_values(macd_data):
 
     return rows
 
-
-# ==========================================
-# MACD ANALYSIS
-# ==========================================
 
 def _analyze_macd_momentum(macd_data, direction):
     rows = _macd_values(macd_data)
@@ -224,15 +208,17 @@ def _check_m30_momentum(direction, indicators):
         direction,
     )
 
-    if state != "ALIGNED":
-        return False, [f"M30 MACD blokladi: {message}"]
+    # M30 tasdiqlaydi, momentum susayishini kutish mumkin
+    # va neytral MACD signalni o'zi bloklamaydi.
+    if state in (
+        "ALIGNED",
+        "OPPOSING_WEAKENING",
+        "NEUTRAL",
+    ):
+        return True, [f"M30: {message}"]
 
-    return True, [f"M30: {message}"]
+    return False, [f"M30 MACD blokladi: {message}"]
 
-
-# ==========================================
-# DIRECTIONAL INDICATOR
-# ==========================================
 
 def _di_direction(indicators):
     adx_data = indicators.get("adx", {})
@@ -251,10 +237,6 @@ def _di_direction(indicators):
 
     return "UNKNOWN"
 
-
-# ==========================================
-# MAIN DIRECTION VALIDATION
-# ==========================================
 
 def _check_direction(
     direction,
@@ -341,10 +323,15 @@ def _check_direction(
             direction,
             m30_indicators,
         )
+
         if not m30_ok:
             blockers.extend(m30_reasons)
         else:
-            confirmations.extend(m30_reasons)
+            # Neytral MACD bloklamaydi, ammo tasdiq sifatida sanalmaydi.
+            if any("MACD neutral" in reason for reason in m30_reasons):
+                observations.extend(m30_reasons)
+            else:
+                confirmations.extend(m30_reasons)
 
     recent_timestamps = {
         candle.timestamp
@@ -369,10 +356,6 @@ def _check_direction(
     reasons = blockers + confirmations + observations
     return len(blockers) == 0, reasons
 
-
-# ==========================================
-# MAIN TRADE BUILDER
-# ==========================================
 
 def _build_trade_result(
     symbol,
@@ -427,7 +410,6 @@ def _build_trade_result(
 
     adx = _last_valid(indicators.get("adx", {}).get("adx")) or 0.0
 
-    # Bu texnik ball, foyda ehtimoli yoki kafolatlangan aniqlik emas.
     technical_score = min(
         85.0,
         strength * 0.7 + min(adx, 50.0) * 0.6,
@@ -455,10 +437,6 @@ def _build_trade_result(
     ), reasons
 
 
-# ==========================================
-# EMA DIRECTION
-# ==========================================
-
 def _ema_direction(indicators):
     ema20 = _last_valid(indicators.get("ema_20"))
     ema50 = _last_valid(indicators.get("ema_50"))
@@ -473,10 +451,6 @@ def _ema_direction(indicators):
 
     return "UNKNOWN"
 
-
-# ==========================================
-# RECENT STRUCTURE HELPERS
-# ==========================================
 
 def _recent_structure_event(structure, candles, direction):
     recent_timestamps = {
@@ -502,10 +476,6 @@ def _recent_choch(structure, candles, direction):
     ]
 
 
-# ==========================================
-# SHORT-TERM SIGNAL BUILDER
-# ==========================================
-
 def _build_short_term_result(
     symbol,
     direction,
@@ -526,9 +496,7 @@ def _build_short_term_result(
 
     blockers = []
     confirmations = []
-    observations = []
 
-    # MTF must be sufficiently aligned and sufficiently covered.
     if alignment < MINIMUM_ALIGNMENT:
         blockers.append(
             f"ST/CT bloklandi: MTF alignment {alignment:.2f}% "
@@ -614,23 +582,18 @@ def _build_short_term_result(
     else:
         blockers.append(f"M30 MACD tasdiqlamadi: {m30_macd_message}")
 
-    # ADX alone is not directional. DI must agree with the signal.
     m15_di = _di_direction(m15_indicators)
     m30_di = _di_direction(m30_indicators)
 
     if m15_di == direction:
         confirmations.append(f"M15 DI: {m15_di}")
     else:
-        blockers.append(
-            f"M15 DI yo'nalishi mos emas: {m15_di}"
-        )
+        blockers.append(f"M15 DI yo'nalishi mos emas: {m15_di}")
 
     if m30_di == direction:
         confirmations.append(f"M30 DI: {m30_di}")
     else:
-        blockers.append(
-            f"M30 DI yo'nalishi mos emas: {m30_di}"
-        )
+        blockers.append(f"M30 DI yo'nalishi mos emas: {m30_di}")
 
     structure = analyze_market_structure(m15)
     structure_trend = structure.get("trend", "UNKNOWN")
@@ -662,7 +625,7 @@ def _build_short_term_result(
         blockers.append("M15 market structure tasdiqlamadi")
 
     if blockers:
-        return None, blockers + confirmations + observations
+        return None, blockers + confirmations
 
     required_confirmations = 7 if countertrend else 6
 
@@ -700,7 +663,6 @@ def _build_short_term_result(
     if not validation.valid:
         return None, list(validation.reasons)
 
-    # This is a technical score, not a statistically calibrated probability.
     technical_score = min(
         85.0,
         alignment * 0.30
@@ -746,15 +708,10 @@ def _build_short_term_result(
         timeframe=timeframe_label,
         signal=signal,
         trend=f"SHORT-TERM | MTF: {overall}",
-        # IMPORTANT: real MTF alignment, not minimum ADX.
         strength=round(alignment, 2),
         reasons=tuple(reasons),
     ), reasons
 
-
-# ==========================================
-# SHORT-TERM ROUTER
-# ==========================================
 
 def _try_short_term_signal(
     symbol,
@@ -780,37 +737,20 @@ def _try_short_term_signal(
     m30_direction = _ema_direction(m30_indicators)
 
     if m15_direction not in ("BULLISH", "BEARISH"):
-        return None, [
-            f"M15 EMA yo'nalishi noaniq: {m15_direction}"
-        ]
+        return None, [f"M15 EMA yo'nalishi noaniq: {m15_direction}"]
 
     if m30_direction not in ("BULLISH", "BEARISH"):
-        return None, [
-            f"M30 EMA yo'nalishi noaniq: {m30_direction}"
-        ]
+        return None, [f"M30 EMA yo'nalishi noaniq: {m30_direction}"]
 
     countertrend = (
         overall in ("BULLISH", "BEARISH")
         and overall != m15_direction
     )
 
-    # A normal short-term signal must not fight M30 EMA.
     if not countertrend and m15_direction != m30_direction:
         return None, [
             "ST bloklandi: M15 va M30 EMA yo'nalishlari qarama-qarshi"
         ]
-
-    # A countertrend signal must be a genuine reversal attempt.
-    if countertrend and m30_direction == m15_direction:
-        observations = [
-            "CT: M15 va M30 EMA yangi yo'nalishda moslashgan"
-        ]
-    elif countertrend:
-        observations = [
-            "CT: M30 EMA hali katta trend tomonida; CHOCH va DI shart"
-        ]
-    else:
-        observations = []
 
     result, diagnostics = _build_short_term_result(
         symbol=symbol,
@@ -825,15 +765,10 @@ def _try_short_term_signal(
         countertrend=countertrend,
     )
 
-    return result, observations + diagnostics
+    return result, diagnostics
 
-
-# ==========================================
-# COMPLETE SYMBOL ANALYSIS
-# ==========================================
 
 def analyze_symbol(symbol, candles_by_timeframe):
-    # 1. Strict market-data validation
     for timeframe in TIMEFRAMES:
         candles = candles_by_timeframe.get(timeframe, [])
 
@@ -851,7 +786,6 @@ def analyze_symbol(symbol, candles_by_timeframe):
                 _hold_result(symbol, reason)
             ])
 
-    # 2. Multi-timeframe analysis
     mtf = analyze_mtf(candles_by_timeframe)
 
     overall = mtf["overall_trend"]
@@ -865,10 +799,6 @@ def analyze_symbol(symbol, candles_by_timeframe):
 
     results = []
     main_signal_created = False
-
-    # --------------------------------------
-    # MAIN SIGNAL
-    # --------------------------------------
 
     if overall in ("BULLISH", "BEARISH"):
         main_blockers = []
@@ -942,11 +872,6 @@ def analyze_symbol(symbol, candles_by_timeframe):
                 alignment,
             )
         )
-
-    # --------------------------------------
-    # SHORT-TERM SIGNAL
-    # Strict MTF gate applies here too.
-    # --------------------------------------
 
     short_result, short_diagnostics = _try_short_term_signal(
         symbol=symbol,
