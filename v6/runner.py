@@ -340,48 +340,9 @@ def format_price(symbol, value):
 
 
 def get_signal_time_text(candles_by_timeframe=None):
-    candles_by_timeframe = candles_by_timeframe or {}
-    candles = candles_by_timeframe.get("M15") or []
+    from .telegram_format import format_signal_times
 
-    if not candles:
-        return "Sham yopilgan vaqt: N/A (M15 sham topilmadi)"
-
-    candle = candles[-1]
-
-    if not getattr(candle, "is_closed", False):
-        return "Sham yopilgan vaqt: N/A (M15 sham yopilmagan)"
-
-    timestamp = getattr(candle, "timestamp", None)
-
-    if timestamp is None:
-        return "Sham yopilgan vaqt: N/A (timestamp mavjud emas)"
-
-    try:
-        # Candle.timestamp — UTC millisekunddagi sham ochilish vaqti.
-        # M15 yopilish vaqti uchun 15 daqiqa qo'shiladi.
-        close_utc = datetime.fromtimestamp(
-            float(timestamp) / 1000.0,
-            tz=timezone.utc,
-        ) + timedelta(minutes=15)
-
-        broker_time = close_utc.astimezone(
-            timezone(timedelta(hours=1, minutes=45))
-        )
-        uzbekistan_time = close_utc.astimezone(
-            timezone(timedelta(hours=5))
-        )
-
-        return (
-            f"Sham yopilgan vaqt — Broker: "
-            f"<b>{broker_time.strftime('%Y-%m-%d %H:%M')}</b> | "
-            f"O'zbekiston: "
-            f"<b>{uzbekistan_time.strftime('%Y-%m-%d %H:%M')}</b>"
-        )
-
-    except (OverflowError, OSError, TypeError, ValueError):
-        return "Sham yopilgan vaqt: N/A (timestamp noto'g'ri)"
-
-
+    return format_signal_times(candles_by_timeframe)
 def get_strategy_label(timeframe):
     if timeframe == "M15-CT":
         return "⚠️ COUNTER-TREND 🔻 QARAMA-QARSHI"
