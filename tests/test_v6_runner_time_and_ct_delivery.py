@@ -10,8 +10,6 @@ from v6 import runner
 class TestV6TimeAndCountertrendDelivery(unittest.TestCase):
 
     def make_candles(self):
-        # M15 sham: 2026-12-09 09:20 UTC da ochilgan,
-        # 09:35 UTC da yopilgan.
         timestamp = int(
             datetime(
                 2026, 12, 9, 9, 20,
@@ -52,17 +50,14 @@ class TestV6TimeAndCountertrendDelivery(unittest.TestCase):
         )
 
     def test_runner_uses_correct_broker_and_uzbek_time(self):
-        text = runner.get_signal_time_text(
+        message = runner.get_signal_time_text(
             self.make_candles()
         )
 
-        self.assertIn("O‘zbekiston vaqti", text)
-        self.assertIn("ForexClub MT5 vaqti", text)
-
-        # 09:35 UTC = 14:35 Uzbekistan
-        # 09:35 UTC = 11:35 Athens (winter)
-        self.assertIn("14:35", text)
-        self.assertIn("11:35", text)
+        self.assertIn("O‘zbekiston vaqti", message)
+        self.assertIn("ForexClub MT5 vaqti", message)
+        self.assertIn("14:35", message)
+        self.assertIn("11:35", message)
 
     def test_countertrend_is_formatted_for_admin_and_users(self):
         result = self.make_countertrend_result()
@@ -87,10 +82,15 @@ class TestV6TimeAndCountertrendDelivery(unittest.TestCase):
             self.assertIn("M15-CT", message)
             self.assertIn("14:35", message)
             self.assertIn("11:35", message)
-            self.assertIn("SL:", message) if "SL:" in message else self.assertIn("Stop Loss:", message)
+            self.assertIn("1.26600", message)
+            self.assertIn("1.26100", message)
 
         self.assertIn("Entry:", admin_message)
+        self.assertIn("Stop Loss:", admin_message)
+        self.assertIn("Take Profit:", admin_message)
+
         self.assertIn("Kirish zonasi:", user_message)
+        self.assertIn("SL:", user_message)
         self.assertIn("TP:", user_message)
 
 
