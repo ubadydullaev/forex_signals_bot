@@ -66,39 +66,72 @@ def _valid_candle(item: dict[str, Any], timestamp: int) -> dict[str, float | int
 
 
 def get_crypto_history(symbol: str, interval: str, limit: int) -> list[dict[str, Any]]:
-    """Fetch closed Binance spot candles for BTCUSD/ETHUSD (USDT proxy)."""
+    """Fetch closed Binance spot candles for BTCUSD/ETHUSD."""
     pair = {"BTCUSD": "BTCUSDT", "ETHUSD": "ETHUSDT"}[symbol]
+
+    interval_map = {
+        "m30": ("30m", "M30"),
+        "h1": ("1h", "H1"),
+        "h4": ("4h", "H4"),
+        "d1": ("1d", "D1"),
+    }
+
+    if interval not in interval_map:
+        raise ValueError(f"Noto'g'ri Binance timeframe: {interval}")
+
+    binance_interval, timeframe = interval_map[interval]
+    duration_ms = TIMEFRAMES[timeframe][1]
+
     response = requests.get(
         BINANCE_URL,
-        params={"symbol": pair, "interval": interval, "limit": min(limit, 1000)},
+        params={
+            "symbol": pair,
+            "interval": binance_interval,
+            "limit": min(limit, 1000),
+        },
         timeout=30,
         headers={"User-Agent": "ForexSignalsBot-AdvancedBacktest/2.0"},
     )
     response.raise_for_status()
+
     payload = response.json()
     if not isinstance(payload, list):
-        raise RuntimeError(f"Binance {symbol} {interval}: noto'g'ri javob")
+        raise RuntimeError(f"Binance {symbol}: noto'g'ri javob")
 
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    duration_ms = TIMEFRAMES[{"30m": "M30", "1h": "H1", "4h": "H4", "1d": "D1"}[interval]][1]
     unique = {}
+
     for item in payload:
         try:
             ts = int(item[0])
+
             if ts + duration_ms > now_ms:
                 continue
-            candle = _valid_candle(
-                {"open": item[1], "high": item[2], "low": item[3], "close": item[4]}, ts
-            )
+
+            candle = _valid_candle({
+                "open": item[1],
+                "high": item[2],
+                "low": item[3],
+                "close": item[4],
+            }, ts)
+
             if candle:
                 unique[ts] = candle
+
         except (IndexError, TypeError, ValueError, OverflowError):
             continue
-    candles = sorted(unique.values(), key=lambda x: x["timestamp"])
-    if len(candles) < MIN_HISTORY:
-        raise RuntimeError(f"{symbol} {interval}: yopilgan sham yetarli emas ({len(candles)})")
-    return candles
 
+    candles = sorted(
+        unique.values(),
+        key=lambda x: x["timestamp"]
+    )
+
+    if len(candles) < MIN_HISTORY:
+        raise RuntimeError(
+            f"{symbol} {interval}: yopilgan sham yetarli emas ({len(candles)})"
+        )
+
+    return candles[-limit:]
 
 def get_dukascopy_history(symbol: str, tf: str, interval: str, limit: int) -> list[dict[str, Any]]:
     instrument = DUKASCOPY_SYMBOLS[symbol]
