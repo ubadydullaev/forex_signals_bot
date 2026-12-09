@@ -424,6 +424,7 @@ def get_public_entry_zone(result, candles_by_timeframe=None):
     return f"{entry} – {entry}"
 
 
+
 def format_public_signal(result, candles_by_timeframe=None):
     signal = result.signal
     emoji = "🟢" if signal.side == "BUY" else "🔴"
@@ -433,7 +434,6 @@ def format_public_signal(result, candles_by_timeframe=None):
         candles_by_timeframe,
     )
 
-    # timeframe bo'lmagan test/legacy obyektlar uchun xavfsiz default.
     timeframe = getattr(signal, "timeframe", "M15")
     strategy_label = get_strategy_label(timeframe)
     signal_time = get_signal_time_text(candles_by_timeframe)
@@ -442,11 +442,13 @@ def format_public_signal(result, candles_by_timeframe=None):
         f"{emoji} <b>{html.escape(signal.symbol)} "
         f"{html.escape(signal.side)}</b>\n"
         f"Signal turi: <b>{strategy_label}</b>\n"
+        f"Timeframe: <b>{html.escape(str(timeframe))}</b>\n"
         f"{signal_time}\n"
         f"Kirish zonasi: <code>{entry_zone}</code>\n"
         f"SL: <code>{format_price(signal.symbol, signal.stop_loss)}</code>\n"
         f"TP: <code>{format_price(signal.symbol, signal.take_profit)}</code>"
     )
+
 
 
 def format_signal_for_user(result, user_id, candles_by_timeframe=None):
