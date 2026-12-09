@@ -124,7 +124,9 @@
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": []
+      "delivered_to": [
+        "1867555949"
+      ]
     },
     "XAGUSD|M15-ST": {
       "signature": "1796665500000|SELL",
