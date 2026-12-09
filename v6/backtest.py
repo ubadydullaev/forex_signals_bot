@@ -1,3 +1,10 @@
+"""V6 historical backtest using the exact live V6 signal engine.
+
+This module intentionally evaluates each historical M15 close with only
+candles that had closed by that timestamp. It passes the latest 1000 closed
+candles per timeframe to v6.signal_engine.analyze_symbol(), matching the live
+runner's candle window and strategy implementation.
+"""
 
 import csv
 import logging
@@ -10,41 +17,28 @@ from datetime import datetime, timezone
 
 from .config import SYMBOLS, TIMEFRAMES
 from .data_adapter import get_candles, TIMEFRAME_SETTINGS
-from .indicators import calculate_indicators
-from .market_structure import SwingPoint
+from .signal_engine import analyze_symbol, MINIMUM_CANDLES
 from .validators import validate_market_data, validate_trade
 
 
 # ============================================================
-# V6 HISTORICAL BACKTEST
+# SETTINGS
 # ============================================================
 
+# M15 backtest window: 8500 closed candles.
+# Higher timeframes include enough warm-up candles so that at the beginning
+# of the M15 test window, at least 1000 candles are already available.
+# All limits remain within data_adapter.MAX_CANDLES (10000).
 HISTORY_LIMITS = {
     "M15": 8500,
-    "M30": 4250,
-    "H1": 2125,
-    "H4": 550,
-    "D1": 300,
+    "M30": 5250,
+    "H1": 3125,
+    "H4": 1550,
+    "D1": 1100,
 }
 
-MIN_HISTORY = 200
-MAX_HOLD_BARS = 100
-MAX_ENTRY_DRIFT_R = 0.25
-
-MINIMUM_ALIGNMENT = 80.0
-MINIMUM_ADX = 18.0
-MINIMUM_RR = 1.5
-STOP_ATR_MULTIPLIER = 1.5
-RECENT_STRUCTURE_CANDLES = 3
-
-TIMEFRAME_WEIGHTS = {
-    "D1": 3.0,
-    "H4": 3.0,
-    "H1": 2.0,
-    "M30": 1.0,
-    "M15": 0.5,
-}
-ALIGNMENT_TIMEFRAMES = ("D1", "H4", "H1", "M30")
+MIN_HISTORY = MINIMUM_CANDLES
+ROLLING_WINDOW = MINIMUM_CANDLES
 OUTPUT_DIR = "backtest_results"
 OUTPUT_FILE = os.path.join(OUTPUT_DIR, "v6_trades.csv")
 DIAGNOSTICS_FILE = os.path.join(OUTPUT_DIR, "v6_diagnostics.csv")
@@ -58,6 +52,29 @@ logger = logging.getLogger("V6_BACKTEST")
 
 
 # ============================================================
+# COMPATIBILITY VALIDATION
+# ============================================================
+
+def validate_cached_trade(
+    side,
+    entry,
+    stop_loss,
+    take_profit,
+    atr_value,
+):
+    """Keep the public helper used by the existing unit tests."""
+    validation = validate_trade(
+        side=side,
+        entry=entry,
+        stop_loss=stop_loss,
+        take_profit=take_profit,
+        atr_value=atr_value,
+        minimum_rr=1.5,
+    )
+    return validation.valid, "; ".join(validation.reasons)
+
+
+# ============================================================
 # DIAGNOSTICS
 # ============================================================
 
@@ -68,6 +85,11 @@ def create_diagnostics():
         "buy_signals": 0,
         "sell_signals": 0,
         "accepted_entries": 0,
+        "active_trade_block": 0,
+        "closed_tp": 0,
+        "closed_sl": 0,
+        "ambiguous": 0,
+        "open_at_end": 0,
         "rejected_drift": 0,
         "rejected_levels": 0,
         "rejected_rr": 0,
@@ -83,619 +105,132 @@ def record_hold(diagnostics, reason):
 
 
 # ============================================================
-# MARKET STRUCTURE
-# ============================================================
-
-class StructureTracker:
-    def __init__(self, candles, left=3, right=3):
-        self.candles = candles
-        self.left = left
-        self.right = right
-
-        self.highs = []
-        self.lows = []
-
-        self.active_event_highs = []
-        self.active_event_lows = []
-        self.active_sweep_highs = []
-        self.active_sweep_lows = []
-
-        self.broken_highs = set()
-        self.broken_lows = set()
-        self.consumed_highs = set()
-        self.consumed_lows = set()
-
-        self.current_structure = "UNKNOWN"
-
-        self.event_directions = [[] for _ in candles]
-        self.sweep_directions = [[] for _ in candles]
-
-        self._event_high_pointer = 0
-        self._event_low_pointer = 0
-        self._sweep_high_pointer = 0
-        self._sweep_low_pointer = 0
-
-        self.trends = ["UNKNOWN" for _ in candles]
-        self._build()
-
-    def _is_pivot(self, index, kind):
-        if index < self.left or index + self.right >= len(self.candles):
-            return False
-
-        candle = self.candles[index]
-
-        if kind == "HIGH":
-            price = candle.high
-            return all(
-                price > self.candles[j].high
-                for j in (
-                    list(range(index - self.left, index))
-                    + list(range(index + 1, index + self.right + 1))
-                )
-            )
-
-        price = candle.low
-        return all(
-            price < self.candles[j].low
-            for j in (
-                list(range(index - self.left, index))
-                + list(range(index + 1, index + self.right + 1))
-            )
-        )
-
-    def _add_confirmed_pivot(self, index):
-        if index < self.left:
-            return
-
-        candle = self.candles[index]
-
-        if self._is_pivot(index, "HIGH"):
-            self.highs.append(SwingPoint(
-                index=index,
-                timestamp=candle.timestamp,
-                price=candle.high,
-                kind="HIGH",
-            ))
-
-        if self._is_pivot(index, "LOW"):
-            self.lows.append(SwingPoint(
-                index=index,
-                timestamp=candle.timestamp,
-                price=candle.low,
-                kind="LOW",
-            ))
-
-    def _activate_levels(self, candle_index):
-        limit = candle_index - self.right
-
-        while (
-            self._event_high_pointer < len(self.highs)
-            and self.highs[self._event_high_pointer].index < limit
-        ):
-            self.active_event_highs.append(
-                self.highs[self._event_high_pointer]
-            )
-            self._event_high_pointer += 1
-
-        while (
-            self._event_low_pointer < len(self.lows)
-            and self.lows[self._event_low_pointer].index < limit
-        ):
-            self.active_event_lows.append(
-                self.lows[self._event_low_pointer]
-            )
-            self._event_low_pointer += 1
-
-        while (
-            self._sweep_high_pointer < len(self.highs)
-            and self.highs[self._sweep_high_pointer].index < limit
-        ):
-            self.active_sweep_highs.append(
-                self.highs[self._sweep_high_pointer]
-            )
-            self._sweep_high_pointer += 1
-
-        while (
-            self._sweep_low_pointer < len(self.lows)
-            and self.lows[self._sweep_low_pointer].index < limit
-        ):
-            self.active_sweep_lows.append(
-                self.lows[self._sweep_low_pointer]
-            )
-            self._sweep_low_pointer += 1
-
-    def _process_events(self, index):
-        if index < 1:
-            return
-
-        candle = self.candles[index]
-        previous_close = self.candles[index - 1].close
-
-        available_highs = [
-            p for p in self.active_event_highs
-            if p.index not in self.broken_highs
-        ]
-
-        crossed_highs = [
-            p for p in available_highs
-            if previous_close <= p.price < candle.close
-        ]
-
-        for point in available_highs:
-            if previous_close > point.price and candle.close > point.price:
-                self.broken_highs.add(point.index)
-
-        if crossed_highs:
-            self.event_directions[index].append("BULLISH")
-            self.current_structure = "BULLISH"
-            self.broken_highs.update(p.index for p in crossed_highs)
-
-        available_lows = [
-            p for p in self.active_event_lows
-            if p.index not in self.broken_lows
-        ]
-
-        crossed_lows = [
-            p for p in available_lows
-            if previous_close >= p.price > candle.close
-        ]
-
-        for point in available_lows:
-            if previous_close < point.price and candle.close < point.price:
-                self.broken_lows.add(point.index)
-
-        if crossed_lows:
-            self.event_directions[index].append("BEARISH")
-            self.current_structure = "BEARISH"
-            self.broken_lows.update(p.index for p in crossed_lows)
-
-    def _process_sweeps(self, index):
-        candle = self.candles[index]
-
-        available_highs = [
-            p for p in self.active_sweep_highs
-            if p.index not in self.consumed_highs
-        ]
-
-        swept_highs = [
-            p for p in available_highs
-            if candle.high > p.price and candle.close < p.price
-        ]
-
-        if swept_highs:
-            self.sweep_directions[index].append("BEARISH")
-            self.consumed_highs.update(p.index for p in swept_highs)
-
-        for point in available_highs:
-            if candle.close > point.price:
-                self.consumed_highs.add(point.index)
-
-        available_lows = [
-            p for p in self.active_sweep_lows
-            if p.index not in self.consumed_lows
-        ]
-
-        swept_lows = [
-            p for p in available_lows
-            if candle.low < p.price and candle.close > p.price
-        ]
-
-        if swept_lows:
-            self.sweep_directions[index].append("BULLISH")
-            self.consumed_lows.update(p.index for p in swept_lows)
-
-        for point in available_lows:
-            if candle.close < point.price:
-                self.consumed_lows.add(point.index)
-
-    def _update_trend(self, index):
-        highs = [p.price for p in self.highs]
-        lows = [p.price for p in self.lows]
-
-        if len(highs) < 2 or len(lows) < 2:
-            self.trends[index] = "UNKNOWN"
-            return
-
-        higher_high = highs[-1] > highs[-2]
-        higher_low = lows[-1] > lows[-2]
-        lower_high = highs[-1] < highs[-2]
-        lower_low = lows[-1] < lows[-2]
-
-        if higher_high and higher_low:
-            self.trends[index] = "BULLISH"
-        elif lower_high and lower_low:
-            self.trends[index] = "BEARISH"
-        else:
-            self.trends[index] = "RANGING"
-
-    def _build(self):
-        for index in range(len(self.candles)):
-            pivot_index = index - self.right
-
-            if pivot_index >= self.left:
-                self._add_confirmed_pivot(pivot_index)
-
-            self._activate_levels(index)
-            self._process_events(index)
-            self._process_sweeps(index)
-            self._update_trend(index)
-
-    def recent_event(self, index, direction):
-        start = max(0, index - RECENT_STRUCTURE_CANDLES + 1)
-        return any(
-            direction in self.event_directions[i]
-            for i in range(start, index + 1)
-        )
-
-    def recent_sweep(self, index, direction):
-        start = max(0, index - RECENT_STRUCTURE_CANDLES + 1)
-        return any(
-            direction in self.sweep_directions[i]
-            for i in range(start, index + 1)
-        )
-
-
-# ============================================================
-# INDICATOR CACHE
-# ============================================================
-
-class TimeframeCache:
-    def __init__(self, candles):
-        self.candles = candles
-        self.indicators = calculate_indicators(candles)
-        self.structure = StructureTracker(candles)
-
-    def value(self, name, index):
-        return self.indicators[name][index]
-
-    def nested_value(self, group, name, index):
-        return self.indicators[group][name][index]
-
-    def structure_trend(self, index):
-        return self.structure.trends[index]
-
-
-# ============================================================
-# TIMEFRAME ANALYSIS
-# ============================================================
-
-def analyze_cached_mtf(caches, indices):
-    results = {
-        tf: analyze_cached_timeframe(caches[tf], indices[tf], tf)
-        for tf in TIMEFRAMES
-    }
-
-    bullish_score = 0.0
-    bearish_score = 0.0
-
-    total_weight = sum(
-        TIMEFRAME_WEIGHTS[timeframe]
-        for timeframe in ALIGNMENT_TIMEFRAMES
-    )
-
-    for timeframe in ALIGNMENT_TIMEFRAMES:
-        result = results[timeframe]
-        weight = TIMEFRAME_WEIGHTS[timeframe]
-
-        if result["trend"] == "BULLISH":
-            bullish_score += weight
-        elif result["trend"] == "BEARISH":
-            bearish_score += weight
-
-    if bullish_score == 0 and bearish_score == 0:
-        overall_trend = "UNKNOWN"
-        alignment = 0.0
-
-    elif bullish_score > bearish_score:
-        overall_trend = "BULLISH"
-        alignment = bullish_score / total_weight * 100.0
-
-    elif bearish_score > bullish_score:
-        overall_trend = "BEARISH"
-        alignment = bearish_score / total_weight * 100.0
-
-    else:
-        overall_trend = "RANGING"
-        alignment = max(
-            bullish_score,
-            bearish_score,
-        ) / total_weight * 100.0
-
-    higher_confirmation = (
-        overall_trend in ("BULLISH", "BEARISH")
-        and all(
-            results[tf]["trend"] == overall_trend
-            for tf in ("D1", "H4", "H1")
-        )
-    )
-
-    lower_confirmation = (
-        overall_trend in ("BULLISH", "BEARISH")
-        and results["M30"]["trend"] == overall_trend
-    )
-
-    return {
-        "overall_trend": overall_trend,
-        "alignment_percent": round(alignment, 2),
-        "higher_confirmation": higher_confirmation,
-        "lower_confirmation": lower_confirmation,
-    }
-
-
-
-# ============================================================
-# TRADE VALIDATION
-# ============================================================
-
-def validate_cached_trade(
-    side,
-    entry,
-    stop_loss,
-    take_profit,
-    atr_value,
-):
-    validation = validate_trade(
-        side=side,
-        entry=entry,
-        stop_loss=stop_loss,
-        take_profit=take_profit,
-        atr_value=atr_value,
-        minimum_rr=MINIMUM_RR,
-    )
-
-    return validation.valid, "; ".join(validation.reasons)
-
-
-# ============================================================
-# SIGNAL ANALYSIS
-# ============================================================
-
-def analyze_cached_signal(symbol, caches, indices):
-    mtf = analyze_cached_mtf(caches, indices)
-
-    direction = mtf["overall_trend"]
-    alignment = mtf["alignment_percent"]
-
-    if direction not in ("BULLISH", "BEARISH"):
-        return None, "No clear multi-timeframe direction"
-
-    if alignment < MINIMUM_ALIGNMENT:
-        return None, f"MTF alignment too low: {alignment:.2f}%"
-
-    if not mtf["higher_confirmation"]:
-        return None, "D1, H4 and H1 do not fully agree"
-
-    if not mtf["lower_confirmation"]:
-        return None, "M30 does not confirm higher-timeframe direction"
-
-    m15_index = indices["M15"]
-    m15_cache = caches["M15"]
-    indicators = m15_cache.indicators
-    structure = m15_cache.structure
-
-    expected_supertrend = 1 if direction == "BULLISH" else -1
-
-    if indicators["supertrend"]["direction"][m15_index] != expected_supertrend:
-        return None, "M15 Supertrend does not confirm direction"
-
-    rsi_value = indicators["rsi_14"][m15_index]
-
-    if rsi_value is None:
-        return None, "RSI data unavailable"
-
-    if direction == "BULLISH" and not 50.0 < rsi_value < 75.0:
-        return None, "RSI does not confirm BUY"
-
-    if direction == "BEARISH" and not 25.0 < rsi_value < 50.0:
-        return None, "RSI does not confirm SELL"
-
-    adx_value = indicators["adx"]["adx"][m15_index]
-
-    if adx_value is None or adx_value < MINIMUM_ADX:
-        return None, "ADX trend strength is insufficient"
-
-    macd_line = indicators["macd"]["macd"][m15_index]
-    signal_line = indicators["macd"]["signal"][m15_index]
-    histogram = indicators["macd"]["histogram"][m15_index]
-
-    if any(v is None for v in (macd_line, signal_line, histogram)):
-        return None, "MACD does not confirm direction"
-
-    if direction == "BULLISH":
-        macd_confirmed = macd_line > signal_line and histogram > 0
-    else:
-        macd_confirmed = macd_line < signal_line and histogram < 0
-
-    if not macd_confirmed:
-        return None, "MACD does not confirm direction"
-
-    structure_trend = structure.trends[m15_index]
-
-    if structure_trend != direction and not structure.recent_event(
-        m15_index, direction
-    ):
-        return None, "No recent BOS/CHOCH confirmation"
-
-    atr_value = indicators["atr_14"][m15_index]
-
-    if atr_value is None or atr_value <= 0:
-        return None, "ATR is unavailable"
-
-    entry = m15_cache.candles[m15_index].close
-    stop_distance = atr_value * STOP_ATR_MULTIPLIER
-    side = "BUY" if direction == "BULLISH" else "SELL"
-
-    if side == "BUY":
-        stop_loss = entry - stop_distance
-        take_profit = entry + stop_distance * MINIMUM_RR
-    else:
-        stop_loss = entry + stop_distance
-        take_profit = entry - stop_distance * MINIMUM_RR
-
-    levels = (entry, stop_loss, take_profit, atr_value)
-
-    if not all(math.isfinite(v) and v > 0 for v in levels):
-        return None, "Invalid trade levels"
-
-    valid, reason = validate_cached_trade(
-        side, entry, stop_loss, take_profit, atr_value
-    )
-
-    if not valid:
-        return None, reason or "Trade validation failed"
-
-    confidence = min(
-        95.0,
-        alignment * 0.7 + min(adx_value, 50.0) * 0.6,
-    )
-
-    return {
-        "symbol": symbol,
-        "side": side,
-        "entry": entry,
-        "stop_loss": stop_loss,
-        "take_profit": take_profit,
-        "risk_reward": MINIMUM_RR,
-        "atr_value": atr_value,
-        "confidence": round(confidence, 2),
-    }, None
-
-
-# ============================================================
-# CANDLE TIME MANAGEMENT
+# TIME MANAGEMENT
 # ============================================================
 
 def candle_close_times(candles, timeframe):
     duration = TIMEFRAME_SETTINGS[timeframe]["duration_ms"]
-    return [c.timestamp + duration for c in candles]
+    return [int(candle.timestamp) + duration for candle in candles]
+
+
+def as_of_candles(histories, close_times, signal_close_time):
+    """Build the same latest-1000 closed-candle input the live engine sees."""
+    result = {}
+
+    for timeframe in TIMEFRAMES:
+        count = bisect_right(close_times[timeframe], signal_close_time)
+
+        if count < ROLLING_WINDOW:
+            return None
+
+        start = count - ROLLING_WINDOW
+        selected = histories[timeframe][start:count]
+
+        if len(selected) != ROLLING_WINDOW:
+            return None
+
+        if not all(candle.is_closed for candle in selected):
+            return None
+
+        # Explicit guard: no candle closing after the simulated decision time.
+        if any(
+            int(candle.timestamp) + TIMEFRAME_SETTINGS[timeframe]["duration_ms"]
+            > signal_close_time
+            for candle in selected
+        ):
+            return None
+
+        result[timeframe] = selected
+
+    return result
 
 
 # ============================================================
-# EXECUTION LEVELS
+# TRADE EXECUTION / OUTCOME
 # ============================================================
 
-def build_execution_levels(signal, actual_entry):
-    try:
-        reference_entry = float(signal["entry"])
-        original_sl = float(signal["stop_loss"])
-        actual_entry = float(actual_entry)
-        rr = float(signal["risk_reward"])
-        atr_value = float(signal["atr_value"])
-        side = str(signal["side"]).upper()
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return None, "invalid_levels"
+def _candle_hit(candle, side, stop_loss, take_profit):
+    low = float(candle.low)
+    high = float(candle.high)
 
-    values = (reference_entry, original_sl, actual_entry, rr, atr_value)
-
-    if not all(math.isfinite(v) and v > 0 for v in values):
-        return None, "invalid_levels"
-
-    risk_distance = abs(reference_entry - original_sl)
-
-    if risk_distance <= 0:
-        return None, "invalid_risk"
-
-    if rr < MINIMUM_RR:
-        return None, "invalid_rr"
-
-    entry_drift = abs(actual_entry - reference_entry)
-    drift_r = entry_drift / risk_distance
-
-    if drift_r > MAX_ENTRY_DRIFT_R:
-        return None, "entry_drift"
+    if low > high:
+        return "INVALID"
 
     if side == "BUY":
-        stop_loss = actual_entry - risk_distance
-        take_profit = actual_entry + risk_distance * rr
+        sl_hit = low <= stop_loss
+        tp_hit = high >= take_profit
     elif side == "SELL":
-        stop_loss = actual_entry + risk_distance
-        take_profit = actual_entry - risk_distance * rr
+        sl_hit = high >= stop_loss
+        tp_hit = low <= take_profit
     else:
-        return None, "invalid_side"
+        return "INVALID"
 
-    if stop_loss <= 0 or take_profit <= 0:
-        return None, "invalid_levels"
+    if sl_hit and tp_hit:
+        return "AMBIGUOUS"
+    if sl_hit:
+        return "SL"
+    if tp_hit:
+        return "TP"
+    return None
 
-    # Muhim: qayta tekshiruv aynan real kirish narxida bajariladi.
-    valid, reason = validate_cached_trade(
-        side=side,
-        entry=actual_entry,
-        stop_loss=stop_loss,
-        take_profit=take_profit,
-        atr_value=atr_value,
-    )
-
-    if not valid:
-        return None, "trade_validation: " + (
-            reason or "Execution trade validation failed"
-        )
-
-    return {
-        "reference_entry": reference_entry,
-        "entry": actual_entry,
-        "stop_loss": stop_loss,
-        "take_profit": take_profit,
-        "risk_distance": risk_distance,
-        "risk_reward": rr,
-        "entry_drift_r": drift_r,
-        "atr_value": atr_value,
-    }, None
-
-
-# ============================================================
-# EXIT CALCULATION
-# ============================================================
 
 def calculate_exit(candles, start_index, side, stop_loss, take_profit):
-    last_index = min(
-        len(candles) - 1,
-        start_index + MAX_HOLD_BARS - 1,
-    )
+    """Scan forward; never guess the order when SL and TP hit in one candle."""
+    if not candles or start_index < 0 or start_index >= len(candles):
+        return {
+            "outcome": "OPEN",
+            "exit_price": None,
+            "exit_index": None,
+        }
 
-    for index in range(start_index, last_index + 1):
+    for index in range(start_index, len(candles)):
         candle = candles[index]
+        outcome = _candle_hit(candle, side, stop_loss, take_profit)
 
-        if side == "BUY":
-            hit_sl = candle.low <= stop_loss
-            hit_tp = candle.high >= take_profit
-        else:
-            hit_sl = candle.high >= stop_loss
-            hit_tp = candle.low <= take_profit
+        if outcome in ("TP", "SL", "AMBIGUOUS", "INVALID"):
+            if outcome == "TP":
+                exit_price = take_profit
+            elif outcome == "SL":
+                exit_price = stop_loss
+            else:
+                exit_price = None
 
-        # Bir shamda SL va TP ikkalasi tegsa, konservativ ravishda SL.
-        if hit_sl:
             return {
-                "outcome": "SL",
-                "exit_price": stop_loss,
-                "exit_index": index,
-            }
-
-        if hit_tp:
-            return {
-                "outcome": "TP",
-                "exit_price": take_profit,
+                "outcome": outcome,
+                "exit_price": exit_price,
                 "exit_index": index,
             }
 
     return {
-        "outcome": "TIMEOUT",
-        "exit_price": candles[last_index].close,
-        "exit_index": last_index,
+        "outcome": "OPEN",
+        "exit_price": None,
+        "exit_index": None,
     }
 
 
 def calculate_r(entry, exit_price, stop_loss, side):
+    if not all(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        for value in (entry, exit_price, stop_loss)
+    ):
+        return None
+
     if side == "BUY":
         risk = entry - stop_loss
         reward = exit_price - entry
-    else:
+    elif side == "SELL":
         risk = stop_loss - entry
         reward = entry - exit_price
+    else:
+        return None
 
     if risk <= 0:
         return None
 
-    return reward / risk
+    value = reward / risk
+    return value if math.isfinite(value) else None
 
 
 # ============================================================
@@ -716,8 +251,8 @@ def max_drawdown(r_values):
 
 
 def profit_factor(r_values):
-    gross_profit = sum(v for v in r_values if v > 0)
-    gross_loss = abs(sum(v for v in r_values if v < 0))
+    gross_profit = sum(value for value in r_values if value > 0)
+    gross_loss = abs(sum(value for value in r_values if value < 0))
 
     if gross_loss == 0:
         return float("inf") if gross_profit > 0 else 0.0
@@ -726,19 +261,109 @@ def profit_factor(r_values):
 
 
 # ============================================================
-# SINGLE SYMBOL BACKTEST
+# SIGNAL / TRADE HELPERS
+# ============================================================
+
+def _signal_timestamp(candle):
+    return datetime.fromtimestamp(
+        int(candle.timestamp) / 1000,
+        tz=timezone.utc,
+    ).isoformat()
+
+
+def _new_trade_from_result(result, signal_candle, index):
+    signal = result.signal
+
+    values = (
+        signal.entry,
+        signal.stop_loss,
+        signal.take_profit,
+        signal.risk_reward,
+    )
+
+    if not all(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+        for value in values
+    ):
+        return None
+
+    side = str(signal.side).upper()
+    if side not in ("BUY", "SELL"):
+        return None
+
+    entry = float(signal.entry)
+    stop_loss = float(signal.stop_loss)
+    take_profit = float(signal.take_profit)
+
+    if side == "BUY":
+        if not stop_loss < entry < take_profit:
+            return None
+    else:
+        if not take_profit < entry < stop_loss:
+            return None
+
+    rr = float(signal.risk_reward)
+    if rr < 1.5 and not math.isclose(rr, 1.5, rel_tol=1e-10, abs_tol=1e-12):
+        return None
+
+    return {
+        "symbol": signal.symbol,
+        "timeframe": str(signal.timeframe),
+        "side": side,
+        "signal_index": index,
+        "signal_time": _signal_timestamp(signal_candle),
+        "entry_time": _signal_timestamp(signal_candle),
+        "entry": entry,
+        "reference_entry": entry,
+        "entry_drift_r": 0.0,
+        "stop_loss": stop_loss,
+        "take_profit": take_profit,
+        "risk_reward": rr,
+        "technical_score": float(getattr(signal, "confidence", 0.0) or 0.0),
+        "trend": str(getattr(result, "trend", "UNKNOWN")),
+        "strength": float(getattr(result, "strength", 0.0) or 0.0),
+    }
+
+
+def _close_trade(trade, outcome, candle, index):
+    trade["outcome"] = outcome
+    trade["exit_index"] = index
+    trade["exit_time"] = _signal_timestamp(candle)
+
+    if outcome == "TP":
+        trade["exit_price"] = trade["take_profit"]
+    elif outcome == "SL":
+        trade["exit_price"] = trade["stop_loss"]
+    else:
+        trade["exit_price"] = ""
+
+    if outcome in ("TP", "SL"):
+        r_value = calculate_r(
+            trade["entry"],
+            trade["exit_price"],
+            trade["stop_loss"],
+            trade["side"],
+        )
+        trade["r_multiple"] = round(r_value, 4) if r_value is not None else ""
+    else:
+        trade["r_multiple"] = ""
+
+
+# ============================================================
+# SINGLE SYMBOL BACKTEST — EXACT LIVE ENGINE
 # ============================================================
 
 def run_symbol_backtest(symbol, histories):
-    m15 = histories["M15"]
     diagnostics = create_diagnostics()
-
-    if len(m15) < MIN_HISTORY + 2:
-        return [], diagnostics
+    m15 = histories.get("M15", [])
 
     for timeframe in TIMEFRAMES:
+        candles = histories.get(timeframe, [])
         validation = validate_market_data(
-            histories[timeframe],
+            candles,
             minimum_candles=MIN_HISTORY,
         )
 
@@ -749,147 +374,144 @@ def run_symbol_backtest(symbol, histories):
                 timeframe,
                 "; ".join(validation.reasons[:5]),
             )
+            diagnostics["rejected_invalid"] += 1
             return [], diagnostics
 
-    logger.info("%s: indicators and structure preparing", symbol)
-
-    caches = {
-        tf: TimeframeCache(histories[tf])
-        for tf in TIMEFRAMES
-    }
-
     close_times = {
-        tf: candle_close_times(histories[tf], tf)
-        for tf in TIMEFRAMES
+        timeframe: candle_close_times(histories[timeframe], timeframe)
+        for timeframe in TIMEFRAMES
     }
 
-    trades = []
-    next_free_index = MIN_HISTORY - 1
+    completed_trades = []
+    active_trades = {}
+    first_eligible_index = MIN_HISTORY - 1
 
-    for index in range(MIN_HISTORY - 1, len(m15) - 1):
-        if index < next_free_index:
-            continue
+    logger.info(
+        "%s: exact live engine simulation started | M15 candles=%s",
+        symbol,
+        len(m15),
+    )
 
-        signal_close_time = close_times["M15"][index]
-        indices = {}
-        valid_history = True
+    for index in range(first_eligible_index, len(m15)):
+        current_candle = m15[index]
 
-        for timeframe in TIMEFRAMES:
-            count = bisect_right(
-                close_times[timeframe],
-                signal_close_time,
+        # 1) First monitor trades opened on earlier M15 candles.
+        for strategy_timeframe, trade in list(active_trades.items()):
+            if index <= trade["signal_index"]:
+                continue
+
+            outcome = _candle_hit(
+                current_candle,
+                trade["side"],
+                trade["stop_loss"],
+                trade["take_profit"],
             )
 
-            if count < MIN_HISTORY:
-                valid_history = False
-                break
+            if outcome == "INVALID":
+                diagnostics["rejected_invalid"] += 1
+                continue
 
-            indices[timeframe] = count - 1
+            if outcome is None:
+                continue
 
-        if not valid_history:
+            _close_trade(trade, outcome, current_candle, index)
+            completed_trades.append(trade)
+            active_trades.pop(strategy_timeframe, None)
+
+            if outcome == "TP":
+                diagnostics["closed_tp"] += 1
+            elif outcome == "SL":
+                diagnostics["closed_sl"] += 1
+            elif outcome == "AMBIGUOUS":
+                diagnostics["ambiguous"] += 1
+
+        # 2) Build as-of data. Every timeframe is cut at the exact M15 close.
+        signal_close_time = close_times["M15"][index]
+        candles_by_timeframe = as_of_candles(
+            histories,
+            close_times,
+            signal_close_time,
+        )
+
+        if candles_by_timeframe is None:
             continue
 
         diagnostics["analysis_count"] += 1
 
+        # 3) Run the same production function used by v6.runner.
         try:
-            signal, hold_reason = analyze_cached_signal(
-                symbol, caches, indices
-            )
+            batch = analyze_symbol(symbol, candles_by_timeframe)
+            results = list(batch)
         except Exception:
             diagnostics["rejected_invalid"] += 1
-            logger.exception("%s index %s: signal analysis error", symbol, index)
+            logger.exception(
+                "%s M15 index %s: live signal engine analysis error",
+                symbol,
+                index,
+            )
             continue
 
-        if signal is None:
-            record_hold(diagnostics, hold_reason)
-            continue
+        # 4) The live runner receives every result in the AnalysisBatch.
+        for result in results:
+            signal = result.signal
+            side = str(signal.side).upper()
 
-        side = signal["side"]
+            if side == "HOLD":
+                record_hold(diagnostics, signal.reason)
+                continue
 
-        if side == "BUY":
-            diagnostics["buy_signals"] += 1
-        else:
-            diagnostics["sell_signals"] += 1
-
-        entry_index = index + 1
-        entry_candle = m15[entry_index]
-
-        levels, rejection_reason = build_execution_levels(
-            signal,
-            entry_candle.open,
-        )
-
-        if levels is None:
-            if rejection_reason == "entry_drift":
-                diagnostics["rejected_drift"] += 1
-            elif rejection_reason == "invalid_rr":
-                diagnostics["rejected_rr"] += 1
-            elif rejection_reason in (
-                "missing_levels",
-                "invalid_levels",
-                "invalid_risk",
-            ):
-                diagnostics["rejected_levels"] += 1
+            if side == "BUY":
+                diagnostics["buy_signals"] += 1
+            elif side == "SELL":
+                diagnostics["sell_signals"] += 1
             else:
                 diagnostics["rejected_invalid"] += 1
+                continue
 
-            record_hold(diagnostics, rejection_reason)
-            continue
+            strategy_timeframe = str(signal.timeframe)
 
-        diagnostics["accepted_entries"] += 1
+            # Same rule as runner.has_active_trade(): one active trade per
+            # symbol + strategy timeframe. A new signal is ignored until the
+            # previous trade is closed (TP, SL or AMBIGUOUS).
+            if strategy_timeframe in active_trades:
+                diagnostics["active_trade_block"] += 1
+                continue
 
-        exit_result = calculate_exit(
-            candles=m15,
-            start_index=entry_index,
-            side=side,
-            stop_loss=levels["stop_loss"],
-            take_profit=levels["take_profit"],
-        )
+            trade = _new_trade_from_result(
+                result,
+                current_candle,
+                index,
+            )
 
-        r_value = calculate_r(
-            entry=levels["entry"],
-            exit_price=exit_result["exit_price"],
-            stop_loss=levels["stop_loss"],
-            side=side,
-        )
+            if trade is None:
+                diagnostics["rejected_levels"] += 1
+                continue
 
-        if r_value is None or not math.isfinite(r_value):
-            diagnostics["rejected_invalid"] += 1
-            continue
+            active_trades[strategy_timeframe] = trade
+            diagnostics["accepted_entries"] += 1
 
-        exit_index = exit_result["exit_index"]
+    # 5) Positions still open at the end are not counted as wins or losses.
+    for trade in active_trades.values():
+        trade["outcome"] = "OPEN_AT_END"
+        trade["exit_time"] = ""
+        trade["exit_price"] = ""
+        trade["r_multiple"] = ""
+        diagnostics["open_at_end"] += 1
+        completed_trades.append(trade)
 
-        trades.append({
-            "symbol": symbol,
-            "timeframe": "M15",
-            "side": side,
-            "signal_time": datetime.fromtimestamp(
-                m15[index].timestamp / 1000,
-                tz=timezone.utc,
-            ).isoformat(),
-            "entry_time": datetime.fromtimestamp(
-                entry_candle.timestamp / 1000,
-                tz=timezone.utc,
-            ).isoformat(),
-            "exit_time": datetime.fromtimestamp(
-                m15[exit_index].timestamp / 1000,
-                tz=timezone.utc,
-            ).isoformat(),
-            "reference_entry": levels["reference_entry"],
-            "entry": levels["entry"],
-            "entry_drift_r": round(levels["entry_drift_r"], 4),
-            "stop_loss": levels["stop_loss"],
-            "take_profit": levels["take_profit"],
-            "exit_price": exit_result["exit_price"],
-            "risk_reward": levels["risk_reward"],
-            "outcome": exit_result["outcome"],
-            "r_multiple": round(r_value, 4),
-            "technical_score": signal["confidence"],
-        })
+    logger.info(
+        "[BACKTEST OK] %s | analyses=%s | entries=%s | TP=%s | SL=%s | "
+        "AMBIGUOUS=%s | OPEN=%s",
+        symbol,
+        diagnostics["analysis_count"],
+        diagnostics["accepted_entries"],
+        diagnostics["closed_tp"],
+        diagnostics["closed_sl"],
+        diagnostics["ambiguous"],
+        diagnostics["open_at_end"],
+    )
 
-        next_free_index = exit_index + 1
-
-    return trades, diagnostics
+    return completed_trades, diagnostics
 
 
 # ============================================================
@@ -914,7 +536,6 @@ def load_all_histories():
     ]
 
     histories = {symbol: {} for symbol in SYMBOLS}
-
     logger.info("Historical data loading with 5 workers")
 
     with ThreadPoolExecutor(max_workers=5) as executor:
@@ -929,23 +550,32 @@ def load_all_histories():
             try:
                 result_symbol, result_tf, candles = future.result()
                 histories[result_symbol][result_tf] = candles
-
                 logger.info(
-                    "[DATA OK] %s %s: %s candles",
+                    "[DATA OK] %s %s: %s candles | source=%s",
                     result_symbol,
                     result_tf,
                     len(candles),
+                    candles[-1].source if candles else "none",
                 )
             except Exception:
-                logger.exception("[DATA ERROR] %s %s", symbol, timeframe)
+                logger.exception(
+                    "[DATA ERROR] %s %s",
+                    symbol,
+                    timeframe,
+                )
 
     ready = {}
 
     for symbol, data in histories.items():
-        if all(tf in data for tf in TIMEFRAMES):
+        if all(timeframe in data for timeframe in TIMEFRAMES):
             ready[symbol] = data
         else:
-            logger.error("%s: incomplete historical data", symbol)
+            missing = [tf for tf in TIMEFRAMES if tf not in data]
+            logger.error(
+                "%s: incomplete historical data; missing=%s",
+                symbol,
+                ",".join(missing),
+            )
 
     return ready
 
@@ -956,6 +586,14 @@ def load_all_histories():
 
 def save_trades(trades):
     os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    # Keep only resolved TP/SL trades in this file. v6.cost_report.py expects
+    # numeric R values; AMBIGUOUS and OPEN trades remain in diagnostics.
+    resolved = [
+        trade for trade in trades
+        if trade.get("outcome") in ("TP", "SL")
+        and isinstance(trade.get("r_multiple"), (int, float))
+    ]
 
     fields = [
         "symbol",
@@ -979,7 +617,14 @@ def save_trades(trades):
     with open(OUTPUT_FILE, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
-        writer.writerows(trades)
+        for trade in resolved:
+            writer.writerow({field: trade.get(field, "") for field in fields})
+
+    logger.info(
+        "Resolved trades saved: %s TP/SL rows to %s",
+        len(resolved),
+        OUTPUT_FILE,
+    )
 
 
 def save_diagnostics(all_diagnostics):
@@ -992,6 +637,11 @@ def save_diagnostics(all_diagnostics):
         "buy_signals",
         "sell_signals",
         "accepted_entries",
+        "active_trade_block",
+        "closed_tp",
+        "closed_sl",
+        "ambiguous",
+        "open_at_end",
         "rejected_drift",
         "rejected_levels",
         "rejected_rr",
@@ -1003,7 +653,7 @@ def save_diagnostics(all_diagnostics):
         writer.writeheader()
 
         for symbol, data in sorted(all_diagnostics.items()):
-            row = {key: data[key] for key in fields if key != "symbol"}
+            row = {key: data.get(key, 0) for key in fields if key != "symbol"}
             row["symbol"] = symbol
             writer.writerow(row)
 
@@ -1028,85 +678,92 @@ def save_diagnostics(all_diagnostics):
 # ============================================================
 
 def print_report(trades):
-    print("\n" + "=" * 76)
-    print("V6 HISTORICAL BACKTEST")
-    print("=" * 76)
+    print("\n" + "=" * 88)
+    print("V6 HISTORICAL BACKTEST — EXACT LIVE SIGNAL ENGINE")
+    print("=" * 88)
 
-    if not trades:
-        print("Tasdiqlangan savdolar topilmadi.")
+    resolved = [
+        trade for trade in trades
+        if trade.get("outcome") in ("TP", "SL")
+        and isinstance(trade.get("r_multiple"), (int, float))
+    ]
+
+    if not resolved:
+        print("Yakunlangan TP/SL savdolar topilmadi.")
+        print("AMBIGUOUS va OPEN savdolar foyda/zararga qo'shilmaydi.")
         return
 
     groups = {}
-
-    for trade in trades:
+    for trade in resolved:
         groups.setdefault(trade["symbol"], []).append(trade)
 
     print(
-        f"{'SYMBOL':<10} {'N':>5} {'WIN%':>9} "
-        f"{'TP':>5} {'SL':>5} {'TIME':>5} "
-        f"{'TOTAL R':>10} {'MAX DD':>9}"
+        f"{'SYMBOL':<10} {'N':>5} {'WIN%':>8} {'TP':>5} {'SL':>5} "
+        f"{'TOTAL R':>10} {'AVG R':>9} {'MAX DD':>9}"
     )
-    print("-" * 76)
+    print("-" * 88)
 
     for symbol, items in sorted(groups.items()):
-        values = [item["r_multiple"] for item in items]
+        values = [float(item["r_multiple"]) for item in items]
         wins = sum(item["outcome"] == "TP" for item in items)
         losses = sum(item["outcome"] == "SL" for item in items)
-        timeouts = sum(item["outcome"] == "TIMEOUT" for item in items)
 
         print(
             f"{symbol:<10} {len(items):>5} "
-            f"{wins / len(items) * 100:>8.2f}% "
-            f"{wins:>5} {losses:>5} {timeouts:>5} "
-            f"{sum(values):>10.2f} {max_drawdown(values):>9.2f}"
+            f"{wins / len(items) * 100:>7.2f}% "
+            f"{wins:>5} {losses:>5} "
+            f"{sum(values):>10.2f} "
+            f"{sum(values) / len(values):>9.3f} "
+            f"{max_drawdown(values):>9.2f}"
         )
 
-    values = [item["r_multiple"] for item in trades]
-    wins = sum(item["outcome"] == "TP" for item in trades)
+    values = [float(item["r_multiple"]) for item in resolved]
+    wins = sum(item["outcome"] == "TP" for item in resolved)
 
-    print("-" * 76)
-    print("JAMI SAVDOLAR:", len(trades))
-    print("WIN RATE:", f"{wins / len(trades) * 100:.2f}%")
+    print("-" * 88)
+    print("YAKUNLANGAN TP/SL:", len(resolved))
+    print("WIN RATE:", f"{wins / len(resolved) * 100:.2f}%")
     print("JAMI R:", f"{sum(values):.2f}")
     print("O'RTACHA R:", f"{sum(values) / len(values):.3f}")
     print("MAX DRAWDOWN:", f"{max_drawdown(values):.2f}R")
     print("PROFIT FACTOR:", f"{profit_factor(values):.3f}")
-    print("-" * 76)
-    print("Spread, komissiya va slippage hisobga olinmagan.")
-    print("Tarixiy natija foyda kafolati emas.")
-    print("CSV:", OUTPUT_FILE)
-    print("=" * 76)
+    print("=" * 88)
 
 
 def print_diagnostics(all_diagnostics):
-    print("\n" + "=" * 76)
-    print("V6 SIGNAL DIAGNOSTICS")
-    print("=" * 76)
+    print("\n" + "=" * 88)
+    print("V6 LIVE-ENGINE BACKTEST DIAGNOSTICS")
+    print("=" * 88)
+
+    labels = (
+        ("analysis_count", "Tahlil qilingan M15 yopilishlari"),
+        ("hold_count", "HOLD natijalari"),
+        ("buy_signals", "BUY nomzodlari"),
+        ("sell_signals", "SELL nomzodlari"),
+        ("accepted_entries", "Qabul qilingan kirishlar"),
+        ("active_trade_block", "Ochiq trade sabab bloklangan signal"),
+        ("closed_tp", "TP"),
+        ("closed_sl", "SL"),
+        ("ambiguous", "AMBIGUOUS — TP/SL tartibi noma'lum"),
+        ("open_at_end", "Test oxirida ochiq qolgan trade"),
+        ("rejected_levels", "Noto'g'ri signal darajalari"),
+        ("rejected_invalid", "Boshqa xatolar"),
+    )
 
     for symbol, data in sorted(all_diagnostics.items()):
         print(f"\n[{symbol}]")
-
-        labels = (
-            ("analysis_count", "Tahlil qilingan shamlar"),
-            ("hold_count", "HOLD"),
-            ("buy_signals", "BUY"),
-            ("sell_signals", "SELL"),
-            ("accepted_entries", "Qabul qilingan kirishlar"),
-            ("rejected_drift", "Narx siljishi sabab rad"),
-            ("rejected_levels", "SL/TP yoki risk sabab rad"),
-            ("rejected_rr", "RR sabab rad"),
-            ("rejected_invalid", "Boshqa xatolar"),
-        )
-
         for key, label in labels:
-            print(f"{label}: {data[key]}")
+            print(f"{label}: {data.get(key, 0)}")
 
         if data["hold_reasons"]:
-            print("HOLD SABABLARI:")
-            for reason, count in data["hold_reasons"].most_common(10):
+            print("ENG KO'P HOLD SABABLARI:")
+            for reason, count in data["hold_reasons"].most_common(8):
                 print(f"  {count:>5}x | {reason}")
 
-    print("=" * 76)
+    print("=" * 88)
+    print("Eslatma: kirish signal shamining yopilish narxida modellashtirilgan.")
+    print("Spread, komissiya va slippage v6.cost_report.py orqali alohida baholanadi.")
+    print("Tarixiy natija kelajakdagi foydani kafolatlamaydi.")
 
 
 # ============================================================
@@ -1114,11 +771,14 @@ def print_diagnostics(all_diagnostics):
 # ============================================================
 
 def main():
-    logger.info("V6 BACKTEST STARTED")
+    logger.info("V6 EXACT LIVE-ENGINE BACKTEST STARTED")
+    logger.info("Symbols: %s", SYMBOLS)
+    logger.info("Timeframes: %s", TIMEFRAMES)
+    logger.info("Rolling window per timeframe: %s", ROLLING_WINDOW)
+    logger.info("History limits: %s", HISTORY_LIMITS)
 
     all_trades = []
     all_diagnostics = {}
-
     histories_by_symbol = load_all_histories()
 
     for symbol in SYMBOLS:
@@ -1126,37 +786,27 @@ def main():
             all_diagnostics[symbol] = create_diagnostics()
             continue
 
-        logger.info("[BACKTEST] %s", symbol)
+        logger.info("[BACKTEST START] %s", symbol)
 
         try:
             trades, diagnostics = run_symbol_backtest(
                 symbol,
                 histories_by_symbol[symbol],
             )
-
             all_trades.extend(trades)
             all_diagnostics[symbol] = diagnostics
-
-            logger.info(
-                "[BACKTEST OK] %s: %s trades | BUY %s | SELL %s | HOLD %s",
-                symbol,
-                len(trades),
-                diagnostics["buy_signals"],
-                diagnostics["sell_signals"],
-                diagnostics["hold_count"],
-            )
 
         except Exception:
             logger.exception("[BACKTEST ERROR] %s", symbol)
             all_diagnostics[symbol] = create_diagnostics()
+            all_diagnostics[symbol]["rejected_invalid"] += 1
 
     save_trades(all_trades)
     save_diagnostics(all_diagnostics)
-
     print_report(all_trades)
     print_diagnostics(all_diagnostics)
 
-    logger.info("V6 BACKTEST FINISHED")
+    logger.info("V6 EXACT LIVE-ENGINE BACKTEST FINISHED")
 
 
 if __name__ == "__main__":
