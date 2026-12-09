@@ -333,7 +333,9 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
+      "notified_to": [
+        "1867555949"
+      ],
       "outcome": "SL",
       "hit_timestamp": 1796799600000,
       "status": "CLOSING"
