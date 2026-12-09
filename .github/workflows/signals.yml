@@ -11,7 +11,7 @@ on:
         type: boolean
 
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: write
@@ -46,21 +46,21 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Restore V6 market-data cache
+      - name: Restore V6 market data cache
         uses: actions/cache/restore@v4
         with:
           path: v6/.market_data_cache.json
-          key: ${{ runner.os }}-v6-market-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ runner.os }}-v6-market-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ${{ runner.os }}-v6-market-cache-
+            ${{ runner.os }}-v6-market-
 
-      - name: Check V6 syntax
+      - name: Check Python syntax
         run: python -m compileall -q v6
 
       - name: Run V6 tests
         run: python -m unittest discover -s tests -p "test_v6_*.py" -v
 
-      - name: Run V6 analysis
+      - name: Run V6
         env:
           V6_ENABLE_TELEGRAM: "true"
           V6_TELEGRAM_SELF_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.telegram_self_test || false }}
@@ -80,9 +80,9 @@ jobs:
 
         run: python -m v6.runner
 
-      - name: Save V6 market-data cache
+      - name: Save V6 market data cache
         if: always()
         uses: actions/cache/save@v4
         with:
           path: v6/.market_data_cache.json
-          key: ${{ runner.os }}-v6-market-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ runner.os }}-v6-market-${{ github.run_id }}-${{ github.run_attempt }}
