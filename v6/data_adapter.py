@@ -299,33 +299,23 @@ def _inspect_candle_gaps(candles, timeframe, source, symbol=None):
                 f"{source} {timeframe}: timestamp tartibi noto'g'ri"
             )
 
+        # D1: barcha Forex/metall manbalari uchun UTC sanasidan foydalanamiz.
+        # New York vaqtiga o'tkazish juma kunini payshanbaga surib,
+        # noto'g'ri gaplar hosil qilishi mumkin.
         if (
             timeframe == "D1"
             and source in ("dukascopy", "lse", "twelve_data", "forexsb")
             and symbol in DUKASCOPY_SYMBOLS
         ):
-            if source == "forexsb":
-                previous_date = datetime.fromtimestamp(
-                    previous.timestamp / 1000,
-                    tz=timezone.utc,
-                ).date()
+            previous_date = datetime.fromtimestamp(
+                previous.timestamp / 1000,
+                tz=timezone.utc,
+            ).date()
 
-                current_date = datetime.fromtimestamp(
-                    current.timestamp / 1000,
-                    tz=timezone.utc,
-                ).date()
-            else:
-                market_tz = ZoneInfo("America/New_York")
-
-                previous_date = datetime.fromtimestamp(
-                    previous.timestamp / 1000,
-                    tz=timezone.utc,
-                ).astimezone(market_tz).date()
-
-                current_date = datetime.fromtimestamp(
-                    current.timestamp / 1000,
-                    tz=timezone.utc,
-                ).astimezone(market_tz).date()
+            current_date = datetime.fromtimestamp(
+                current.timestamp / 1000,
+                tz=timezone.utc,
+            ).date()
 
             if current_date <= previous_date:
                 gaps.append({
@@ -409,7 +399,6 @@ def _inspect_candle_gaps(candles, timeframe, source, symbol=None):
         )
 
     return gaps
-
 
 
 
