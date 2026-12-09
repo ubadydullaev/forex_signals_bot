@@ -23,10 +23,16 @@ MAX_DATA_AGE_BY_TIMEFRAME_MINUTES = {
 
 _DUKASCOPY_BLOCKED = False
 
+# Har bir instrument uchun tanlangan provider va candle.source.
+# Barcha timeframe'lar shu manbadan olinishi shart.
+_SELECTED_PROVIDER_BY_SYMBOL = {}
+
 
 def reset_provider_circuit_breaker():
+    """Yangi ishga tushirish yoki test oldidan provider holatini tozalash."""
     global _DUKASCOPY_BLOCKED
     _DUKASCOPY_BLOCKED = False
+    _SELECTED_PROVIDER_BY_SYMBOL.clear()
 
 
 def _get_providers(symbol):
@@ -89,10 +95,10 @@ def _validate_ohlc(candles):
 
         try:
             prices = tuple(float(value) for value in values)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
             raise RuntimeError(
                 f"Noto'g'ri narx qiymati: candle #{index}"
-            )
+            ) from exc
 
         if not all(math.isfinite(value) for value in prices):
             raise RuntimeError(
@@ -282,8 +288,27 @@ def get_verified_market_data(
     )
 
     errors = {}
+    providers = _get_providers(symbol)
 
-    for provider_name, provider_function in _get_providers(symbol):
+    # Avvalgi timeframe qaysi provider'dan olingan bo'lsa,
+    # keyingi timeframe ham faqat o'sha provider'dan olinadi.
+    selected = _SELECTED_PROVIDER_BY_SYMBOL.get(symbol)
+
+    if selected is not None:
+        selected_name = selected["provider_name"]
+        providers = [
+            item for item in providers
+            if item[0] == selected_name
+        ]
+
+        if not providers:
+            raise RuntimeError(
+                f"{symbol}: oldin tanlangan {selected_name} "
+                f"provider bu timeframe uchun mavjud emas. "
+                "Turli manbalarni aralashtirish bloklandi."
+            )
+
+    for provider_name, provider_function in providers:
 
         if provider_name == "Dukascopy" and _DUKASCOPY_BLOCKED:
             logger.warning(
@@ -326,11 +351,39 @@ def get_verified_market_data(
                 limit,
             )
 
+            candle_source = str(candles[-1].source).strip()
+
+            if not candle_source:
+                raise RuntimeError(
+                    "Candle source identifikatori bo'sh."
+                )
+
+            if selected is not None:
+                if provider_name != selected["provider_name"]:
+                    raise RuntimeError(
+                        "Timeframe provider'i oldingi timeframe "
+                        "manbasiga mos emas."
+                    )
+
+                if candle_source != selected["candle_source"]:
+                    raise RuntimeError(
+                        f"Manba identifikatori o'zgardi: "
+                        f"{selected['candle_source']} -> {candle_source}"
+                    )
+
+            else:
+                _SELECTED_PROVIDER_BY_SYMBOL[symbol] = {
+                    "provider_name": provider_name,
+                    "candle_source": candle_source,
+                }
+
             logger.info(
-                "[DATA SOURCE SELECTED] %s %s | %s",
+                "[DATA SOURCE SELECTED] %s %s | provider=%s | "
+                "candle_source=%s",
                 symbol,
                 timeframe,
                 provider_name,
+                candle_source,
             )
 
             return MarketData(
@@ -365,6 +418,14 @@ def get_verified_market_data(
         f"{name}: {message}"
         for name, message in errors.items()
     )
+
+    if selected is not None:
+        raise RuntimeError(
+            f"{symbol} {timeframe}: oldingi timeframe uchun "
+            f"{selected['provider_name']} tanlangan. "
+            "Boshqa provider'ga o'tish bloklandi. "
+            f"{details}"
+        )
 
     raise RuntimeError(
         f"{symbol} {timeframe}: {limit} ta sifatli sham topilmadi. "
