@@ -1,5 +1,6 @@
 
 import logging
+import math
 import warnings
 from datetime import datetime, timezone
 
@@ -12,9 +13,6 @@ logger = logging.getLogger("V6.DATA")
 MINIMUM_HISTORY = 1000
 OLD_GAP_AGE_DAYS = 30
 
-# M15 signal ma'lumoti qat'iy tekshiriladi.
-# D1 esa trend konteksti bo'lgani uchun dam olish kunlariga
-# mos ravishda kengroq vaqt oralig'iga ega.
 MAX_DATA_AGE_BY_TIMEFRAME_MINUTES = {
     "M15": 45,
     "M30": 90,
@@ -23,8 +21,12 @@ MAX_DATA_AGE_BY_TIMEFRAME_MINUTES = {
     "D1": 5760,
 }
 
-# Dukascopy 403 qaytarsa, shu workflow run davomida qayta chaqirilmaydi.
 _DUKASCOPY_BLOCKED = False
+
+
+def reset_provider_circuit_breaker():
+    global _DUKASCOPY_BLOCKED
+    _DUKASCOPY_BLOCKED = False
 
 
 def _get_providers(symbol):
@@ -36,14 +38,13 @@ def _get_providers(symbol):
     providers = [
         ("Dukascopy", data_adapter._fetch_dukascopy),
         ("ForexSB", data_adapter._fetch_forexsb),
+        ("LSE", data_adapter._fetch_lse),
     ]
 
     if symbol in data_adapter.TWELVE_DATA_SYMBOLS:
         providers.append(
             ("Twelve Data", data_adapter._fetch_twelve_data_with_cache)
         )
-
-    providers.append(("LSE", data_adapter._fetch_lse))
 
     return providers
 
@@ -57,8 +58,10 @@ def _format_time(timestamp):
 
 def _gap_age_days(gap, now_ms):
     gap_end = int(gap.get("to", 0))
+
     if gap_end <= 0:
         return -1
+
     return (now_ms - gap_end) / 86_400_000
 
 
@@ -75,9 +78,55 @@ def _is_tolerable_old_gap(gap, timeframe, source, now_ms):
     return timeframe in ("M15", "M30", "H1", "H4", "D1")
 
 
+def _validate_ohlc(candles):
+    for index, candle in enumerate(candles):
+        values = (
+            candle.open,
+            candle.high,
+            candle.low,
+            candle.close,
+        )
+
+        try:
+            prices = tuple(float(value) for value in values)
+        except (TypeError, ValueError):
+            raise RuntimeError(
+                f"Noto'g'ri narx qiymati: candle #{index}"
+            )
+
+        if not all(math.isfinite(value) for value in prices):
+            raise RuntimeError(
+                f"Cheksiz yoki NaN narx: candle #{index}"
+            )
+
+        open_price, high, low, close = prices
+
+        if high < low:
+            raise RuntimeError(
+                f"High low'dan kichik: candle #{index}"
+            )
+
+        if high < max(open_price, close):
+            raise RuntimeError(
+                f"High OHLC chegarasiga mos emas: candle #{index}"
+            )
+
+        if low > min(open_price, close):
+            raise RuntimeError(
+                f"Low OHLC chegarasiga mos emas: candle #{index}"
+            )
+
+        if min(prices) <= 0:
+            raise RuntimeError(
+                f"Narx nol yoki manfiy: candle #{index}"
+            )
+
+
 def _validate_history(symbol, timeframe, candles, requested_limit):
     if not isinstance(candles, list):
-        raise RuntimeError("Manba candle ro'yxatini qaytarmadi")
+        raise RuntimeError(
+            "Manba candle ro'yxatini qaytarmadi"
+        )
 
     if len(candles) < requested_limit:
         raise RuntimeError(
@@ -85,32 +134,54 @@ def _validate_history(symbol, timeframe, candles, requested_limit):
         )
 
     if not all(candle.is_closed for candle in candles):
-        raise RuntimeError("Yopilmagan sham aniqlandi")
+        raise RuntimeError(
+            "Yopilmagan sham aniqlandi"
+        )
 
-    sources = {candle.source for candle in candles}
+    sources = {
+        candle.source
+        for candle in candles
+    }
+
     if len(sources) != 1:
         raise RuntimeError(
             f"Bir timeframe ichida turli manbalar aralashgan: {sources}"
         )
 
+    _validate_ohlc(candles)
+
     for previous, current in zip(candles, candles[1:]):
         if current.timestamp <= previous.timestamp:
-            raise RuntimeError("Shamlar vaqti tartibsiz yoki takrorlangan")
+            raise RuntimeError(
+                "Shamlar vaqti tartibsiz yoki takrorlangan"
+            )
 
     source = candles[-1].source
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+
+    now_ms = int(
+        datetime.now(timezone.utc).timestamp() * 1000
+    )
 
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("always")
+
         gaps = data_adapter._inspect_candle_gaps(
-            candles, timeframe, source, symbol
+            candles,
+            timeframe,
+            source,
+            symbol,
         )
 
     accepted_gaps = []
     rejected_gaps = []
 
     for gap in gaps:
-        if _is_tolerable_old_gap(gap, timeframe, source, now_ms):
+        if _is_tolerable_old_gap(
+            gap,
+            timeframe,
+            source,
+            now_ms,
+        ):
             accepted_gaps.append(gap)
         else:
             rejected_gaps.append(gap)
@@ -130,17 +201,20 @@ def _validate_history(symbol, timeframe, candles, requested_limit):
             f"Birinchi uzilishlar: {rejected_gaps[:3]}"
         )
 
-    duration_ms = data_adapter.TIMEFRAME_SETTINGS[timeframe]["duration_ms"]
+    duration_ms = data_adapter.TIMEFRAME_SETTINGS[
+        timeframe
+    ]["duration_ms"]
+
     last_candle = candles[-1]
     last_close_time = last_candle.timestamp + duration_ms
 
     age_ms = max(0, now_ms - last_close_time)
     age_hours = age_ms / 3_600_000
 
-    max_age_minutes = MAX_DATA_AGE_BY_TIMEFRAME_MINUTES[timeframe]
+    max_age_minutes = MAX_DATA_AGE_BY_TIMEFRAME_MINUTES[
+        timeframe
+    ]
 
-    # Kripto bozori 24/7 ishlaydi. Uning D1 ma'lumoti 36 soatdan
-    # eski bo'lsa, eskirgan deb hisoblanadi.
     if (
         timeframe == "D1"
         and symbol in data_adapter.BINANCE_SYMBOLS
@@ -182,6 +256,7 @@ def _validate_history(symbol, timeframe, candles, requested_limit):
 
 def _is_dukascopy_403(error):
     message = str(error).lower()
+
     return (
         "http 403" in message
         or "refused access (http 403)" in message
@@ -200,7 +275,11 @@ def get_verified_market_data(
             f"V6 uchun kamida {MINIMUM_HISTORY} ta sham talab qilinadi"
         )
 
-    data_adapter._validate_request(symbol, timeframe, limit)
+    data_adapter._validate_request(
+        symbol,
+        timeframe,
+        limit,
+    )
 
     errors = {}
 
@@ -208,8 +287,7 @@ def get_verified_market_data(
 
         if provider_name == "Dukascopy" and _DUKASCOPY_BLOCKED:
             logger.warning(
-                "[PROVIDER SKIPPED] %s %s | Dukascopy oldingi HTTP 403 "
-                "sababli shu run davomida vaqtincha o'tkazib yuborildi",
+                "[PROVIDER SKIPPED] %s %s | Dukascopy HTTP 403",
                 symbol,
                 timeframe,
             )
@@ -226,7 +304,12 @@ def get_verified_market_data(
 
             with warnings.catch_warnings(record=True) as captured:
                 warnings.simplefilter("always")
-                candles = provider_function(symbol, timeframe, limit)
+
+                candles = provider_function(
+                    symbol,
+                    timeframe,
+                    limit,
+                )
 
             for warning in captured:
                 logger.warning(
@@ -236,7 +319,12 @@ def get_verified_market_data(
                     warning.message,
                 )
 
-            _validate_history(symbol, timeframe, candles, limit)
+            _validate_history(
+                symbol,
+                timeframe,
+                candles,
+                limit,
+            )
 
             logger.info(
                 "[DATA SOURCE SELECTED] %s %s | %s",
@@ -259,8 +347,9 @@ def get_verified_market_data(
                 and _is_dukascopy_403(error)
             ):
                 _DUKASCOPY_BLOCKED = True
+
                 logger.error(
-                    "[DUKASCOPY CIRCUIT BREAKER] HTTP 403 aniqlandi. "
+                    "[DUKASCOPY CIRCUIT BREAKER] HTTP 403. "
                     "Qolgan instrumentlarda Dukascopy o'tkazib yuboriladi."
                 )
 
@@ -273,7 +362,8 @@ def get_verified_market_data(
             )
 
     details = " | ".join(
-        f"{name}: {message}" for name, message in errors.items()
+        f"{name}: {message}"
+        for name, message in errors.items()
     )
 
     raise RuntimeError(
