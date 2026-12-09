@@ -1,3 +1,4 @@
+
 import base64
 import html
 import json
@@ -135,6 +136,7 @@ def run_telegram_self_test():
         "duplicates": 0,
         "closed_tp": 0,
         "closed_sl": 0,
+        "closed_ambiguous": 0,
     }
 
 
@@ -343,6 +345,8 @@ def get_signal_time_text(candles_by_timeframe=None):
     from .telegram_format import format_signal_times
 
     return format_signal_times(candles_by_timeframe)
+
+
 def get_strategy_label(timeframe):
     if timeframe == "M15-CT":
         return "⚠️ COUNTER-TREND 🔻 QARAMA-QARSHI"
@@ -358,8 +362,6 @@ def format_signal(result, candles_by_timeframe=None):
 
     emoji = "🟢" if signal.side == "BUY" else "🔴"
 
-    # Ba'zi eski test obyektlari va tashqi chaqiruvlarda timeframe
-    # maydoni bo'lmasligi mumkin. Bunday holatda asosiy M15 deb olinadi.
     timeframe = getattr(signal, "timeframe", "M15")
     signal_type = get_strategy_label(timeframe)
     signal_time = get_signal_time_text(candles_by_timeframe)
@@ -424,7 +426,6 @@ def get_public_entry_zone(result, candles_by_timeframe=None):
     return f"{entry} – {entry}"
 
 
-
 def format_public_signal(result, candles_by_timeframe=None):
     signal = result.signal
     emoji = "🟢" if signal.side == "BUY" else "🔴"
@@ -450,7 +451,6 @@ def format_public_signal(result, candles_by_timeframe=None):
     )
 
 
-
 def format_signal_for_user(result, user_id, candles_by_timeframe=None):
     if str(user_id).strip() == str(ADMIN_ID).strip():
         return format_signal(result, candles_by_timeframe)
@@ -462,7 +462,7 @@ def format_signal_for_user(result, user_id, candles_by_timeframe=None):
 
 
 # ============================================================
-# MARKET DATA — 1000 CANDLES REQUIREMENT UNCHANGED
+# MARKET DATA
 # ============================================================
 
 def fetch_symbol_data(symbol):
@@ -547,6 +547,22 @@ def _normalize_results(value):
 # OPEN TRADE REGISTRATION
 # ============================================================
 
+def has_active_trade(state, symbol, timeframe, exclude_trade_id=None):
+    """Bir symbol/timeframe uchun bir vaqtda bitta faol trade."""
+    for trade_id, trade in state.setdefault("open_trades", {}).items():
+        if trade_id == exclude_trade_id:
+            continue
+
+        if (
+            trade.get("symbol") == symbol
+            and trade.get("timeframe") == timeframe
+            and trade.get("status") != "CLOSED"
+        ):
+            return True
+
+    return False
+
+
 def register_open_trade(result, candles, users, state):
     signal = result.signal
     m15 = candles.get("M15", [])
@@ -598,6 +614,12 @@ def register_open_trade(result, candles, users, state):
 # ============================================================
 
 def monitor_open_trades(symbol, candles, state, state_sha, stats):
+    """
+    M15 OHLC orqali trade natijasini kuzatadi.
+
+    Bitta shamda TP va SL ikkalasi tegsa, ketma-ketlik noma'lum.
+    Shuning uchun bunday trade AMBIGUOUS deb belgilanadi.
+    """
     m15 = candles.get("M15", [])
 
     if not m15:
@@ -612,10 +634,13 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
         if trade.get("status") == "CLOSED":
             continue
 
-        # 1. Hali TP yoki SL aniqlanmagan trade'ni tekshiramiz.
         if not trade.get("outcome"):
             last_checked = int(
                 trade.get("last_checked_timestamp", 0)
+            )
+
+            entry_timestamp = int(
+                trade.get("entry_timestamp", last_checked)
             )
 
             changed = False
@@ -623,30 +648,34 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
             for candle in m15:
                 timestamp = int(candle.timestamp)
 
-                if timestamp <= last_checked:
+                # Entry shamining o'zida natija tekshirilmaydi.
+                if timestamp <= max(last_checked, entry_timestamp):
                     continue
 
                 low = float(candle.low)
                 high = float(candle.high)
 
-                side = trade["side"]
+                side = str(trade.get("side", "")).upper()
                 sl = float(trade["stop_loss"])
                 tp = float(trade["take_profit"])
 
-                outcome = None
+                if low > high:
+                    logger.error(
+                        "[INVALID CANDLE RANGE] %s | %s",
+                        trade_id,
+                        timestamp,
+                    )
+                    trade["last_checked_timestamp"] = timestamp
+                    changed = True
+                    continue
 
-                # Bir shamda ikkalasiga tegsa, SL birinchi.
                 if side == "BUY":
-                    if low <= sl:
-                        outcome = "SL"
-                    elif high >= tp:
-                        outcome = "TP"
+                    sl_hit = low <= sl
+                    tp_hit = high >= tp
 
                 elif side == "SELL":
-                    if high >= sl:
-                        outcome = "SL"
-                    elif low <= tp:
-                        outcome = "TP"
+                    sl_hit = high >= sl
+                    tp_hit = low <= tp
 
                 else:
                     logger.error(
@@ -659,24 +688,38 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
                 trade["last_checked_timestamp"] = timestamp
                 changed = True
 
-                if outcome:
-                    trade["outcome"] = outcome
-                    trade["hit_timestamp"] = timestamp
-                    trade["status"] = "CLOSING"
+                if sl_hit and tp_hit:
+                    outcome = "AMBIGUOUS"
 
-                    if outcome == "TP":
-                        stats["closed_tp"] += 1
-                    else:
-                        stats["closed_sl"] += 1
+                elif sl_hit:
+                    outcome = "SL"
 
-                    logger.info(
-                        "[TRADE HIT] %s | %s | timestamp=%s",
-                        trade_id,
-                        outcome,
-                        timestamp,
-                    )
+                elif tp_hit:
+                    outcome = "TP"
 
-                    break
+                else:
+                    continue
+
+                trade["outcome"] = outcome
+                trade["hit_timestamp"] = timestamp
+                trade["status"] = "CLOSING"
+
+                stat_key = {
+                    "TP": "closed_tp",
+                    "SL": "closed_sl",
+                    "AMBIGUOUS": "closed_ambiguous",
+                }[outcome]
+
+                stats[stat_key] = stats.get(stat_key, 0) + 1
+
+                logger.warning(
+                    "[TRADE HIT] %s | %s | timestamp=%s",
+                    trade_id,
+                    outcome,
+                    timestamp,
+                )
+
+                break
 
             if changed:
                 try:
@@ -687,7 +730,6 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
                         "Trade kuzatuv holatini saqlab bo'lmadi."
                     ) from exc
 
-        # 2. TP yoki SL aniqlangan bo'lsa, xabar yuboramiz.
         outcome = trade.get("outcome")
 
         if not outcome:
@@ -703,29 +745,48 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
             for user in trade.get("watch_users", [])
         ]
 
-        symbol_name = html.escape(trade["symbol"])
-        side = html.escape(trade["side"])
+        symbol_name = html.escape(str(trade.get("symbol", "")))
+        side = html.escape(str(trade.get("side", "")))
+        timeframe = html.escape(str(trade.get("timeframe", "")))
 
         if outcome == "TP":
             result_text = "🟢 TAKE PROFIT"
-            hit_price = trade["take_profit"]
+            hit_price = trade.get("take_profit")
+            result_note = "Narx TP darajasiga yetdi."
+
+        elif outcome == "SL":
+            result_text = "🔴 STOP LOSS"
+            hit_price = trade.get("stop_loss")
+            result_note = "Narx SL darajasiga yetdi."
 
         else:
-            result_text = "🔴 STOP LOSS"
-            hit_price = trade["stop_loss"]
+            result_text = "⚠️ NOANIQ NATIJA"
+            hit_price = None
+            result_note = (
+                "Bitta M15 sham ichida TP va SL ikkalasiga ham tegilgan. "
+                "Qaysi biri avval bo'lganini OHLC ma'lumotidan aniqlab "
+                "bo'lmaydi; bu SL yoki TP deb hisoblanmaydi."
+            )
+
+        final_price = (
+            format_price(trade["symbol"], hit_price)
+            if hit_price is not None
+            else "Aniqlab bo'lmaydi"
+        )
 
         message = (
             f"🏁 <b>FOREX SIGNALS V6 — NATIJA</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"Instrument: <b>{symbol_name}</b>\n"
             f"Yo'nalish: <b>{side}</b>\n"
-            f"Timeframe: <b>{html.escape(trade['timeframe'])}</b>\n"
+            f"Timeframe: <b>{timeframe}</b>\n"
             f"Natija: <b>{result_text}</b>\n"
             f"Entry: <code>{format_price(trade['symbol'], trade['entry'])}</code>\n"
-            f"Yakuniy narx: <code>{format_price(trade['symbol'], hit_price)}</code>\n"
+            f"Yakuniy narx: <code>{final_price}</code>\n"
+            f"Izoh: {html.escape(result_note)}\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"<i>V6 M15 shamlar asosida kuzatdi. "
-            f"Bu broker ijrosi haqida tasdiq emas.</i>"
+            f"<i>M15 shamlaridan hisoblandi; broker ijrosi "
+            f"yoki real hisobdagi fill tasdig'i emas.</i>"
         )
 
         for user in users:
@@ -757,7 +818,7 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
 
             except Exception as exc:
                 raise StatePersistenceError(
-                    "TP/SL xabari yuborildi, lekin state saqlanmadi."
+                    "Trade natijasi yuborildi, lekin state saqlanmadi."
                 ) from exc
 
             logger.info(
@@ -767,7 +828,6 @@ def monitor_open_trades(symbol, candles, state, state_sha, stats):
                 user,
             )
 
-        # 3. Barcha foydalanuvchilarga yetkazilgach yopamiz.
         if set(users).issubset(notified):
             if trade.get("status") != "CLOSED":
                 trade["status"] = "CLOSED"
@@ -832,6 +892,27 @@ def deliver_one_signal(result, candles, state, state_sha, users, stats):
         signature,
         users,
     )
+
+    # Bir xil strategiyada oldingi pozitsiya ochiq bo'lsa,
+    # yangisini yubormaymiz.
+    if TELEGRAM_ENABLED and is_new_signal:
+        candidate_trade_id = f"{key}|{signature}"
+
+        if has_active_trade(
+            state,
+            signal.symbol,
+            signal.timeframe,
+            exclude_trade_id=candidate_trade_id,
+        ):
+            stats["duplicates"] += 1
+
+            logger.warning(
+                "[ACTIVE TRADE BLOCK] %s %s | oldingi trade hali ochiq",
+                signal.symbol,
+                signal.timeframe,
+            )
+
+            return state_sha
 
     if not TELEGRAM_ENABLED:
         logger.info(
@@ -980,6 +1061,7 @@ def main():
         "duplicates": 0,
         "closed_tp": 0,
         "closed_sl": 0,
+        "closed_ambiguous": 0,
     }
 
     for symbol in SYMBOLS:
@@ -988,7 +1070,6 @@ def main():
         try:
             raw_results, candles = analyze_one_symbol(symbol)
 
-            # Oldin ochilgan trade'larni tekshiramiz.
             if TELEGRAM_ENABLED:
                 state_sha = monitor_open_trades(
                     symbol,
@@ -1021,7 +1102,6 @@ def main():
                 symbol,
             )
 
-    # Signal tarixini cheklaymiz.
     if len(state["signals"]) > MAX_STORED_SIGNALS:
         state["signals"] = dict(
             list(state["signals"].items())[
@@ -1032,7 +1112,6 @@ def main():
         if TELEGRAM_ENABLED:
             state_sha = save_state(state, state_sha)
 
-    # Faqat yopilgan eski trade'larni tozalaymiz.
     open_trades = state.setdefault("open_trades", {})
 
     if len(open_trades) > MAX_STORED_TRADES:
