@@ -1,4 +1,3 @@
-
 """V6 historical backtest using the exact live V6 signal engine.
 
 Optimizations:
