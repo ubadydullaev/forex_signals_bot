@@ -432,7 +432,7 @@
       ],
       "outcome": "TP",
       "hit_timestamp": 1796931000000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "EURUSD|M15-ST|1796918400000|SELL": {
       "symbol": "EURUSD",
