@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - "v6/indicator_bridge.py"
+      - "v6/signal_engine.py"
       - "v6/indicator_registry.py"
       - "v6/indicator_engine.py"
       - "tests/test_indicator_research.py"
