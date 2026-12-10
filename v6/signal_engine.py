@@ -7,7 +7,8 @@ from .indicators import calculate_indicators
 from .market_structure import analyze_market_structure
 from .mtf_analysis import analyze_mtf
 from .validators import validate_market_data, validate_trade
-from .indicator_bridge import summarize_indicator_votes
+from .indicator_ensemble import apply_ensemble_filter
+
 
 MINIMUM_CANDLES = 1000
 MINIMUM_ALIGNMENT = 80.0
@@ -31,6 +32,7 @@ MINIMUM_ENTRY_CONFIRMATIONS = 3
 class AnalysisBatch:
     def __init__(self, results):
         self.results = tuple(results)
+
         if not self.results:
             raise ValueError("AnalysisBatch bo'sh bo'lishi mumkin")
 
@@ -75,6 +77,7 @@ def _last_valid(values) -> Optional[float]:
     for value in reversed(values):
         if value is None:
             continue
+
         try:
             return float(value)
         except (TypeError, ValueError):
@@ -93,6 +96,7 @@ def _hold_result(
     diagnostic_reasons = (
         tuple(reasons) if reasons is not None else (reason,)
     )
+
     complete_reason = "; ".join(diagnostic_reasons) or reason
 
     return AnalysisResult(
@@ -129,8 +133,10 @@ def _macd_values(macd_data):
     for index in range(length):
         try:
             values = tuple(float(x[index]) for x in arrays)
+
             if all(value == value for value in values):
                 rows.append(values)
+
         except (TypeError, ValueError):
             continue
 
@@ -147,8 +153,10 @@ def _analyze_macd_momentum(macd_data, direction):
 
     if main > signal and histogram > 0:
         macd_direction = "BULLISH"
+
     elif main < signal and histogram < 0:
         macd_direction = "BEARISH"
+
     else:
         return "NEUTRAL", "MACD neutral"
 
@@ -170,20 +178,28 @@ def _analyze_macd_momentum(macd_data, direction):
     recent = (magnitudes[2] + magnitudes[3]) / 2
 
     if previous <= 0:
-        return "OPPOSING_UNCLEAR", "MACD momentum bazasi yetarli emas"
+        return (
+            "OPPOSING_UNCLEAR",
+            "MACD momentum bazasi yetarli emas",
+        )
 
     weakening = (
-        recent <= previous * (1 - MACD_MOMENTUM_CHANGE_THRESHOLD)
+        recent <= previous * (
+            1 - MACD_MOMENTUM_CHANGE_THRESHOLD
+        )
         and magnitudes[-1] < magnitudes[-2]
     )
 
     strengthening = (
-        recent >= previous * (1 + MACD_MOMENTUM_CHANGE_THRESHOLD)
+        recent >= previous * (
+            1 + MACD_MOMENTUM_CHANGE_THRESHOLD
+        )
         and magnitudes[-1] > magnitudes[-2]
     )
 
     if weakening:
         change = (previous - recent) / previous * 100
+
         return (
             "OPPOSING_WEAKENING",
             f"Qarama-qarshi MACD momentum {change:.1f}% susaymoqda",
@@ -191,12 +207,16 @@ def _analyze_macd_momentum(macd_data, direction):
 
     if strengthening:
         change = (recent - previous) / previous * 100
+
         return (
             "OPPOSING_STRENGTHENING",
             f"Qarama-qarshi MACD momentum {change:.1f}% kuchaymoqda",
         )
 
-    return "OPPOSING_UNCLEAR", "MACD qarama-qarshi, momentum noaniq"
+    return (
+        "OPPOSING_UNCLEAR",
+        "MACD qarama-qarshi, momentum noaniq",
+    )
 
 
 def _check_m30_momentum(direction, indicators):
@@ -208,8 +228,6 @@ def _check_m30_momentum(direction, indicators):
         direction,
     )
 
-    # M30 tasdiqlaydi, momentum susayishini kutish mumkin
-    # va neytral MACD signalni o'zi bloklamaydi.
     if state in (
         "ALIGNED",
         "OPPOSING_WEAKENING",
@@ -267,10 +285,13 @@ def _check_direction(
 
     if rsi is None:
         blockers.append("RSI ma'lumotlari mavjud emas")
+
     elif direction == "BULLISH" and 48 < rsi < 78:
         confirmations.append(f"RSI BUY: {rsi:.2f}")
+
     elif direction == "BEARISH" and 22 < rsi < 52:
         confirmations.append(f"RSI SELL: {rsi:.2f}")
+
     else:
         blockers.append(f"RSI mos emas: {rsi:.2f}")
 
@@ -292,15 +313,21 @@ def _check_direction(
         "OPPOSING_STRENGTHENING",
     ):
         blockers.append(f"MACD blokladi: {macd_message}")
+
     else:
         observations.append(macd_message)
-        if macd_state in ("ALIGNED", "OPPOSING_WEAKENING"):
+
+        if macd_state in (
+            "ALIGNED",
+            "OPPOSING_WEAKENING",
+        ):
             confirmations.append(macd_message)
 
     structure_trend = structure.get("trend", "UNKNOWN")
 
     if structure_trend == direction:
         confirmations.append("Market structure tasdiqladi")
+
     else:
         recent_timestamps = {
             candle.timestamp
@@ -308,7 +335,8 @@ def _check_direction(
         }
 
         recent_events = [
-            event for event in structure.get("events", [])
+            event
+            for event in structure.get("events", [])
             if event.timestamp in recent_timestamps
             and event.direction == direction
         ]
@@ -326,9 +354,12 @@ def _check_direction(
 
         if not m30_ok:
             blockers.extend(m30_reasons)
+
         else:
-            # Neytral MACD bloklamaydi, ammo tasdiq sifatida sanalmaydi.
-            if any("MACD neutral" in reason for reason in m30_reasons):
+            if any(
+                "MACD neutral" in reason
+                for reason in m30_reasons
+            ):
                 observations.extend(m30_reasons)
             else:
                 confirmations.extend(m30_reasons)
@@ -339,7 +370,8 @@ def _check_direction(
     }
 
     matching_sweeps = [
-        sweep for sweep in structure.get("liquidity_sweeps", [])
+        sweep
+        for sweep in structure.get("liquidity_sweeps", [])
         if sweep.timestamp in recent_timestamps
         and sweep.direction == direction
     ]
@@ -354,6 +386,7 @@ def _check_direction(
         )
 
     reasons = blockers + confirmations + observations
+
     return len(blockers) == 0, reasons
 
 
@@ -408,7 +441,10 @@ def _build_trade_result(
     if not validation.valid:
         return None, validation.reasons
 
-    adx = _last_valid(indicators.get("adx", {}).get("adx")) or 0.0
+    adx = (
+        _last_valid(indicators.get("adx", {}).get("adx"))
+        or 0.0
+    )
 
     technical_score = min(
         85.0,
@@ -446,6 +482,7 @@ def _ema_direction(indicators):
 
     if ema20 > ema50:
         return "BULLISH"
+
     if ema20 < ema50:
         return "BEARISH"
 
@@ -459,7 +496,8 @@ def _recent_structure_event(structure, candles, direction):
     }
 
     return [
-        event for event in structure.get("events", [])
+        event
+        for event in structure.get("events", [])
         if event.timestamp in recent_timestamps
         and event.direction == direction
     ]
@@ -467,7 +505,8 @@ def _recent_structure_event(structure, candles, direction):
 
 def _recent_choch(structure, candles, direction):
     return [
-        event for event in _recent_structure_event(
+        event
+        for event in _recent_structure_event(
             structure,
             candles,
             direction,
@@ -491,8 +530,13 @@ def _build_short_term_result(
     m15_indicators = calculate_indicators(m15)
     m30_indicators = calculate_indicators(m30)
 
-    m15_adx = _last_valid(m15_indicators.get("adx", {}).get("adx"))
-    m30_adx = _last_valid(m30_indicators.get("adx", {}).get("adx"))
+    m15_adx = _last_valid(
+        m15_indicators.get("adx", {}).get("adx")
+    )
+
+    m30_adx = _last_valid(
+        m30_indicators.get("adx", {}).get("adx")
+    )
 
     blockers = []
     confirmations = []
@@ -510,10 +554,14 @@ def _build_short_term_result(
         )
 
     if not higher_confirmation:
-        blockers.append("ST/CT bloklandi: D1/H4/H1 tasdig'i yetarli emas")
+        blockers.append(
+            "ST/CT bloklandi: D1/H4/H1 tasdig'i yetarli emas"
+        )
 
     if not lower_confirmation:
-        blockers.append("ST/CT bloklandi: M30 katta trendni tasdiqlamadi")
+        blockers.append(
+            "ST/CT bloklandi: M30 katta trendni tasdiqlamadi"
+        )
 
     if m15_adx is None or m15_adx < SHORT_TERM_MINIMUM_ADX:
         blockers.append(f"M15 ADX past: {m15_adx}")
@@ -537,6 +585,7 @@ def _build_short_term_result(
     m15_st = _last_valid(
         m15_indicators.get("supertrend", {}).get("direction")
     )
+
     m30_st = _last_valid(
         m30_indicators.get("supertrend", {}).get("direction")
     )
@@ -544,23 +593,36 @@ def _build_short_term_result(
     if m15_st == expected:
         confirmations.append("M15 Supertrend tasdiqladi")
     else:
-        blockers.append("M15 Supertrend signal yo'nalishini tasdiqlamadi")
+        blockers.append(
+            "M15 Supertrend signal yo'nalishini tasdiqlamadi"
+        )
 
     if m30_st == expected:
         confirmations.append("M30 Supertrend tasdiqladi")
     else:
-        blockers.append("M30 Supertrend signal yo'nalishini tasdiqlamadi")
+        blockers.append(
+            "M30 Supertrend signal yo'nalishini tasdiqlamadi"
+        )
 
     rsi = _last_valid(m15_indicators.get("rsi_14"))
 
     if rsi is None:
         blockers.append("M15 RSI mavjud emas")
+
     elif direction == "BULLISH" and 45 <= rsi <= 75:
-        confirmations.append(f"M15 RSI BUY momentum: {rsi:.2f}")
+        confirmations.append(
+            f"M15 RSI BUY momentum: {rsi:.2f}"
+        )
+
     elif direction == "BEARISH" and 25 <= rsi <= 55:
-        confirmations.append(f"M15 RSI SELL momentum: {rsi:.2f}")
+        confirmations.append(
+            f"M15 RSI SELL momentum: {rsi:.2f}"
+        )
+
     else:
-        blockers.append(f"M15 RSI momentum mos emas: {rsi:.2f}")
+        blockers.append(
+            f"M15 RSI momentum mos emas: {rsi:.2f}"
+        )
 
     m15_macd_state, m15_macd_message = _analyze_macd_momentum(
         m15_indicators.get("macd"),
@@ -568,9 +630,13 @@ def _build_short_term_result(
     )
 
     if m15_macd_state == "ALIGNED":
-        confirmations.append("M15 MACD yo'nalishni tasdiqladi")
+        confirmations.append(
+            "M15 MACD yo'nalishni tasdiqladi"
+        )
     else:
-        blockers.append(f"M15 MACD tasdiqlamadi: {m15_macd_message}")
+        blockers.append(
+            f"M15 MACD tasdiqlamadi: {m15_macd_message}"
+        )
 
     m30_macd_state, m30_macd_message = _analyze_macd_momentum(
         m30_indicators.get("macd"),
@@ -578,9 +644,13 @@ def _build_short_term_result(
     )
 
     if m30_macd_state == "ALIGNED":
-        confirmations.append("M30 MACD yo'nalishni tasdiqladi")
+        confirmations.append(
+            "M30 MACD yo'nalishni tasdiqladi"
+        )
     else:
-        blockers.append(f"M30 MACD tasdiqlamadi: {m30_macd_message}")
+        blockers.append(
+            f"M30 MACD tasdiqlamadi: {m30_macd_message}"
+        )
 
     m15_di = _di_direction(m15_indicators)
     m30_di = _di_direction(m30_indicators)
@@ -588,12 +658,16 @@ def _build_short_term_result(
     if m15_di == direction:
         confirmations.append(f"M15 DI: {m15_di}")
     else:
-        blockers.append(f"M15 DI yo'nalishi mos emas: {m15_di}")
+        blockers.append(
+            f"M15 DI yo'nalishi mos emas: {m15_di}"
+        )
 
     if m30_di == direction:
         confirmations.append(f"M30 DI: {m30_di}")
     else:
-        blockers.append(f"M30 DI yo'nalishi mos emas: {m30_di}")
+        blockers.append(
+            f"M30 DI yo'nalishi mos emas: {m30_di}"
+        )
 
     structure = analyze_market_structure(m15)
     structure_trend = structure.get("trend", "UNKNOWN")
@@ -617,12 +691,21 @@ def _build_short_term_result(
             blockers.append(
                 "CT bloklandi: signal yo'nalishida yangi CHOCH yo'q"
             )
+
     elif structure_trend == direction:
-        confirmations.append("M15 market structure tasdiqladi")
+        confirmations.append(
+            "M15 market structure tasdiqladi"
+        )
+
     elif structure_events:
-        confirmations.append("M15 yaqinda BOS/CHOCH tasdiqladi")
+        confirmations.append(
+            "M15 yaqinda BOS/CHOCH tasdiqladi"
+        )
+
     else:
-        blockers.append("M15 market structure tasdiqlamadi")
+        blockers.append(
+            "M15 market structure tasdiqlamadi"
+        )
 
     if blockers:
         return None, blockers + confirmations
@@ -677,7 +760,9 @@ def _build_short_term_result(
         else "SHORT-TERM SIGNAL"
     )
 
-    timeframe_label = "M15-CT" if countertrend else "M15-ST"
+    timeframe_label = (
+        "M15-CT" if countertrend else "M15-ST"
+    )
 
     reasons = [
         signal_type,
@@ -720,12 +805,19 @@ def _try_short_term_signal(
     mtf,
 ):
     overall = mtf.get("overall_trend", "UNKNOWN")
-    alignment = float(mtf.get("alignment_percent", 0.0) or 0.0)
-    coverage = float(mtf.get("coverage_percent", 0.0) or 0.0)
+
+    alignment = float(
+        mtf.get("alignment_percent", 0.0) or 0.0
+    )
+
+    coverage = float(
+        mtf.get("coverage_percent", 0.0) or 0.0
+    )
 
     higher_confirmation = bool(
         mtf.get("higher_confirmation", False)
     )
+
     lower_confirmation = bool(
         mtf.get("lower_confirmation", False)
     )
@@ -737,10 +829,14 @@ def _try_short_term_signal(
     m30_direction = _ema_direction(m30_indicators)
 
     if m15_direction not in ("BULLISH", "BEARISH"):
-        return None, [f"M15 EMA yo'nalishi noaniq: {m15_direction}"]
+        return None, [
+            f"M15 EMA yo'nalishi noaniq: {m15_direction}"
+        ]
 
     if m30_direction not in ("BULLISH", "BEARISH"):
-        return None, [f"M30 EMA yo'nalishi noaniq: {m30_direction}"]
+        return None, [
+            f"M30 EMA yo'nalishi noaniq: {m30_direction}"
+        ]
 
     countertrend = (
         overall in ("BULLISH", "BEARISH")
@@ -782,6 +878,7 @@ def analyze_symbol(symbol, candles_by_timeframe):
                 f"{timeframe} data rejected: "
                 + "; ".join(validation.reasons)
             )
+
             return AnalysisBatch([
                 _hold_result(symbol, reason)
             ])
@@ -789,8 +886,14 @@ def analyze_symbol(symbol, candles_by_timeframe):
     mtf = analyze_mtf(candles_by_timeframe)
 
     overall = mtf["overall_trend"]
-    alignment = float(mtf["alignment_percent"])
-    coverage = float(mtf.get("coverage_percent", 0.0))
+
+    alignment = float(
+        mtf["alignment_percent"]
+    )
+
+    coverage = float(
+        mtf.get("coverage_percent", 0.0)
+    )
 
     m15 = candles_by_timeframe["M15"]
     m30 = candles_by_timeframe["M30"]
@@ -835,6 +938,7 @@ def analyze_symbol(symbol, candles_by_timeframe):
 
         if main_blockers:
             combined = main_blockers + main_reasons
+
             results.append(
                 _hold_result(
                     symbol,
@@ -847,8 +951,10 @@ def analyze_symbol(symbol, candles_by_timeframe):
 
         elif main_result is not None:
             main_result.signal.reason = (
-                "MAIN SIGNAL | " + main_result.signal.reason
+                "MAIN SIGNAL | "
+                + main_result.signal.reason
             )
+
             results.append(main_result)
             main_signal_created = True
 
@@ -863,6 +969,7 @@ def analyze_symbol(symbol, candles_by_timeframe):
                     reasons=main_reasons,
                 )
             )
+
     else:
         results.append(
             _hold_result(
@@ -885,25 +992,21 @@ def analyze_symbol(symbol, candles_by_timeframe):
 
     elif short_diagnostics and not main_signal_created:
         hold = results[0]
+
         combined = list(hold.reasons) + [
             "SHORT-TERM: " + item
             for item in short_diagnostics
         ]
+
         hold.reasons = tuple(combined)
         hold.signal.reason = "; ".join(combined)
-            # 50-indicator diagnostics; never changes trade decisions.
-    try:
-        research_summary = summarize_indicator_votes(m15)
 
-        if research_summary:
-            for result in results:
-                current_reason = result.signal.reason or ""
-                result.signal.reason = (
-                    f"{current_reason} | {research_summary}"
-                    if current_reason
-                    else research_summary
-                )
-    except Exception as error:
-        print(f"50-indicator diagnostic error: {error}")
+    # 50-indicator ensemble filter.
+    # Existing BUY/SELL signals must agree with the ensemble.
+    # If the calculation fails, BUY/SELL signals are blocked safely.
+    results = apply_ensemble_filter(
+        results,
+        m15,
+    )
 
     return AnalysisBatch(results)
