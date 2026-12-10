@@ -85,7 +85,9 @@
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": []
+      "delivered_to": [
+        "1867555949"
+      ]
     },
     "BTCUSD|M15-ST": {
       "signature": "1796656500000|SELL",
