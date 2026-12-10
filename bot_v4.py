@@ -36,29 +36,23 @@ SYMBOLS = [
     "XAUUSD",
     "EURUSD",
     "GBPUSD",
-    "USDJPY",
     "AUDUSD",
     "USDCAD",
     "USDCHF",
     "US500",
     "BTCUSD",
-    "DE30",
     "XAGUSD",
-    "BRENT",
 ]
 
 DUKASCOPY_SYMBOLS = {
     "XAUUSD": "xauusd",
     "EURUSD": "eurusd",
     "GBPUSD": "gbpusd",
-    "USDJPY": "usdjpy",
     "AUDUSD": "audusd",
     "USDCAD": "usdcad",
     "USDCHF": "usdchf",
     "US500": "usa500idxusd",
-    "DE30": "deuidxeur",
     "XAGUSD": "xagusd",
-    "BRENT": "brentcmdusd",
 }
 
 TIMEFRAMES = {
