@@ -1,4 +1,3 @@
-
 from typing import Optional
 
 from .config import TIMEFRAMES
@@ -24,8 +23,14 @@ MINIMUM_HIGHER_CONFIRMATIONS = 2
 
 def _last_valid(values: list) -> Optional[float]:
     for value in reversed(values):
-        if value is not None:
+        if value is None:
+            continue
+
+        try:
             return float(value)
+        except (TypeError, ValueError):
+            continue
+
     return None
 
 
@@ -42,6 +47,7 @@ def _empty_timeframe_result(timeframe: str) -> dict:
         "supertrend_direction": None,
         "supertrend_confirmed": False,
         "structure_trend": "UNKNOWN",
+        "data_available": False,
         "reasons": ["No candle data"],
     }
 
@@ -144,6 +150,7 @@ def analyze_single_timeframe(
         "supertrend_direction": supertrend_direction,
         "supertrend_confirmed": supertrend_confirmed,
         "structure_trend": structure_trend,
+        "data_available": True,
         "reasons": reasons,
     }
 
@@ -162,6 +169,20 @@ def analyze_mtf(
             timeframe,
         )
 
+    # 1. Data coverage: ma'lumot bor timeframe'lar ulushi.
+    available_timeframes = sum(
+        1
+        for timeframe in TIMEFRAMES
+        if timeframe_results[timeframe]["data_available"]
+    )
+
+    data_coverage_percent = (
+        available_timeframes / len(TIMEFRAMES) * 100.0
+        if TIMEFRAMES
+        else 0.0
+    )
+
+    # 2. Directional coverage: aniq yo'nalishli timeframe'lar ulushi.
     bullish_score = 0.0
     bearish_score = 0.0
     available_weight = 0.0
@@ -171,8 +192,6 @@ def analyze_mtf(
         for timeframe in ALIGNMENT_TIMEFRAMES
     )
 
-    # Yo'nalishi aniq bo'lgan timeframe'largina ovoz beradi.
-    # Qarama-qarshi yo'nalishdagi timeframe ham hisobga olinadi.
     for timeframe in ALIGNMENT_TIMEFRAMES:
         result = timeframe_results[timeframe]
         weight = TIMEFRAME_WEIGHTS[timeframe]
@@ -188,8 +207,6 @@ def analyze_mtf(
         else:
             bearish_score += weight
 
-    # Moslik faqat yo'nalishi aniqlangan timeframe'lar
-    # umumiy vazniga nisbatan hisoblanadi.
     if available_weight <= 0:
         overall_trend = "UNKNOWN"
         alignment = 0.0
@@ -204,12 +221,13 @@ def analyze_mtf(
 
     else:
         overall_trend = "RANGING"
-        alignment = max(
-            bullish_score,
-            bearish_score,
-        ) / available_weight * 100.0
+        alignment = (
+            max(bullish_score, bearish_score)
+            / available_weight
+            * 100.0
+        )
 
-    # D1, H4, H1 ichidan kamida ikkitasi bir yo'nalishda.
+    # Yuqori timeframe tasdig'i.
     higher_confirmations = 0
 
     if overall_trend in DIRECTIONAL_TRENDS:
@@ -224,29 +242,48 @@ def analyze_mtf(
         and higher_confirmations >= MINIMUM_HIGHER_CONFIRMATIONS
     )
 
-    # M30 alohida tasdiqlovchi timeframe bo'lib qoladi.
+    # M30 tasdig'i.
     lower_confirmation = (
         overall_trend in DIRECTIONAL_TRENDS
         and timeframe_results["M30"]["trend"] == overall_trend
     )
 
-    coverage_percent = (
+    directional_coverage_percent = (
         available_weight / total_weight * 100.0
         if total_weight > 0
         else 0.0
     )
 
+    # Eski signal_engine bilan moslik saqlanadi.
+    # Bu qiymat avvalgidek directional coverage hisoblanadi.
+    coverage_percent = directional_coverage_percent
+
     return {
         "overall_trend": overall_trend,
         "alignment_percent": round(alignment, 2),
+
         "total_weight": total_weight,
         "available_weight": available_weight,
+
         "coverage_percent": round(coverage_percent, 2),
+        "directional_coverage_percent": round(
+            directional_coverage_percent, 2
+        ),
+
+        "data_coverage_percent": round(
+            data_coverage_percent, 2
+        ),
+
+        "available_timeframes": available_timeframes,
+        "total_timeframes": len(TIMEFRAMES),
+
         "bullish_score": bullish_score,
         "bearish_score": bearish_score,
+
         "higher_confirmations": higher_confirmations,
         "higher_required": MINIMUM_HIGHER_CONFIRMATIONS,
         "higher_confirmation": higher_confirmation,
         "lower_confirmation": lower_confirmation,
+
         "timeframe_results": timeframe_results,
     }
