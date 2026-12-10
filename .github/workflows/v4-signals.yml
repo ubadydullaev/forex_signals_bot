@@ -1,15 +1,67 @@
-
-name: Legacy V4 V5 Signals - DISABLED
+name: FOREX SIGNALS V4 HELPER
 
 on:
   workflow_dispatch:
 
+  schedule:
+    - cron: "*/5 * * * *"
+
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: forex-v4-helper-signals
+  cancel-in-progress: false
 
 jobs:
-  disabled:
+  v4-helper:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     steps:
-      - name: Legacy signal sender disabled
-        run: echo "V4/V5 signal sending is disabled. V6 is the only active signal engine."
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Dukascopy data downloader
+        run: |
+          npm install --no-save dukascopy-node@1.52.0
+
+      - name: Check Python files
+        run: |
+          python -m py_compile \
+            bot_v4.py \
+            v4_delivery.py \
+            advanced_analysis.py \
+            btc_data.py \
+            signal_tracker.py
+
+      - name: Run V4 Helper
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+          CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+
+        run: |
+          python v4_delivery.py
