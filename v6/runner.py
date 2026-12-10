@@ -1,4 +1,3 @@
-
 import base64
 import html
 import json
@@ -564,6 +563,67 @@ def has_active_trade(state, symbol, timeframe, exclude_trade_id=None):
     return False
 
 
+def has_duplicate_active_setup(state, result, candles):
+    """
+    Turli strategiya timeframe'lari bir xil savdo setupini chiqarsa,
+    ikkinchi nusxani bloklaydi. M15 va M15-ST bir xil setup bo'lsa,
+    faqat bittasi faol trade sifatida qoladi.
+    """
+    signal = result.signal
+    m15 = candles.get("M15", [])
+
+    if not m15:
+        return None
+
+    timestamp = int(m15[-1].timestamp)
+
+    try:
+        entry = float(signal.entry)
+        stop_loss = float(signal.stop_loss)
+        take_profit = float(signal.take_profit)
+    except (TypeError, ValueError):
+        return None
+
+    def same_price(left, right):
+        try:
+            a = float(left)
+            b = float(right)
+        except (TypeError, ValueError):
+            return False
+
+        tolerance = max(abs(a), abs(b), 1.0) * 1e-8
+        return abs(a - b) <= tolerance
+
+    for trade_id, trade in state.setdefault("open_trades", {}).items():
+        if not isinstance(trade, dict):
+            continue
+
+        if trade.get("status") == "CLOSED":
+            continue
+
+        if trade.get("symbol") != signal.symbol:
+            continue
+
+        if str(trade.get("side", "")).upper() != str(signal.side).upper():
+            continue
+
+        if int(trade.get("entry_timestamp", -1)) != timestamp:
+            continue
+
+        if not same_price(trade.get("entry"), entry):
+            continue
+
+        if not same_price(trade.get("stop_loss"), stop_loss):
+            continue
+
+        if not same_price(trade.get("take_profit"), take_profit):
+            continue
+
+        return trade_id
+
+    return None
+
+
 def register_open_trade(result, candles, users, state):
     signal = result.signal
     m15 = candles.get("M15", [])
@@ -894,9 +954,31 @@ def deliver_one_signal(result, candles, state, state_sha, users, stats):
         users,
     )
 
-    # Bir xil strategiyada oldingi pozitsiya ochiq bo'lsa,
-    # yangisini yubormaymiz.
+    # Strategiya timeframe'i turlicha bo'lsa ham, aynan bir xil
+    # setup (symbol/side/entry/SL/TP/sham vaqti) ikkinchi marta
+    # yuborilmasin va alohida trade sifatida yozilmasin.
     if TELEGRAM_ENABLED and is_new_signal:
+        duplicate_trade_id = has_duplicate_active_setup(
+            state,
+            result,
+            candles,
+        )
+
+        if duplicate_trade_id:
+            stats["duplicates"] += 1
+
+            logger.warning(
+                "[DUPLICATE SETUP BLOCK] %s %s | "
+                "bir xil faol setup mavjud: %s",
+                signal.symbol,
+                signal.timeframe,
+                duplicate_trade_id,
+            )
+
+            return state_sha
+
+        # Bir xil strategiyada oldingi pozitsiya ochiq bo'lsa,
+        # yangisini yubormaymiz.
         candidate_trade_id = f"{key}|{signature}"
 
         if has_active_trade(
