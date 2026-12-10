@@ -25,12 +25,10 @@ def _last_valid(values: list) -> Optional[float]:
     for value in reversed(values):
         if value is None:
             continue
-
         try:
             return float(value)
         except (TypeError, ValueError):
             continue
-
     return None
 
 
@@ -85,11 +83,9 @@ def analyze_single_timeframe(
         if ema20 > ema50 > ema200:
             ema_trend = "BULLISH"
             reasons.append("EMA bullish alignment")
-
         elif ema20 < ema50 < ema200:
             ema_trend = "BEARISH"
             reasons.append("EMA bearish alignment")
-
         else:
             ema_trend = "RANGING"
             reasons.append("EMA alignment is mixed")
@@ -101,22 +97,18 @@ def analyze_single_timeframe(
 
     elif supertrend_direction == 1:
         reasons.append("Supertrend bullish")
-
         if ema_trend == "BULLISH":
             trend = "BULLISH"
             supertrend_confirmed = True
-
         elif ema_trend == "BEARISH":
             trend = "RANGING"
             reasons.append("EMA and Supertrend disagree")
 
     elif supertrend_direction == -1:
         reasons.append("Supertrend bearish")
-
         if ema_trend == "BEARISH":
             trend = "BEARISH"
             supertrend_confirmed = True
-
         elif ema_trend == "BULLISH":
             trend = "RANGING"
             reasons.append("EMA and Supertrend disagree")
@@ -163,26 +155,26 @@ def analyze_mtf(
 
     for timeframe in TIMEFRAMES:
         candles = candles_by_timeframe.get(timeframe, [])
-
         timeframe_results[timeframe] = analyze_single_timeframe(
             candles,
             timeframe,
         )
 
-    # 1. Data coverage: ma'lumot bor timeframe'lar ulushi.
+    # Data coverage bevosita candle mavjudligidan hisoblanadi.
     available_timeframes = sum(
         1
         for timeframe in TIMEFRAMES
-        if timeframe_results[timeframe]["data_available"]
+        if candles_by_timeframe.get(timeframe)
     )
 
+    total_timeframes = len(TIMEFRAMES)
+
     data_coverage_percent = (
-        available_timeframes / len(TIMEFRAMES) * 100.0
-        if TIMEFRAMES
+        available_timeframes / total_timeframes * 100.0
+        if total_timeframes
         else 0.0
     )
 
-    # 2. Directional coverage: aniq yo'nalishli timeframe'lar ulushi.
     bullish_score = 0.0
     bearish_score = 0.0
     available_weight = 0.0
@@ -227,7 +219,6 @@ def analyze_mtf(
             * 100.0
         )
 
-    # Yuqori timeframe tasdig'i.
     higher_confirmations = 0
 
     if overall_trend in DIRECTIONAL_TRENDS:
@@ -242,7 +233,6 @@ def analyze_mtf(
         and higher_confirmations >= MINIMUM_HIGHER_CONFIRMATIONS
     )
 
-    # M30 tasdig'i.
     lower_confirmation = (
         overall_trend in DIRECTIONAL_TRENDS
         and timeframe_results["M30"]["trend"] == overall_trend
@@ -254,36 +244,27 @@ def analyze_mtf(
         else 0.0
     )
 
-    # Eski signal_engine bilan moslik saqlanadi.
-    # Bu qiymat avvalgidek directional coverage hisoblanadi.
-    coverage_percent = directional_coverage_percent
-
     return {
         "overall_trend": overall_trend,
         "alignment_percent": round(alignment, 2),
-
         "total_weight": total_weight,
         "available_weight": available_weight,
-
-        "coverage_percent": round(coverage_percent, 2),
+        "coverage_percent": round(
+            directional_coverage_percent, 2
+        ),
         "directional_coverage_percent": round(
             directional_coverage_percent, 2
         ),
-
         "data_coverage_percent": round(
             data_coverage_percent, 2
         ),
-
         "available_timeframes": available_timeframes,
-        "total_timeframes": len(TIMEFRAMES),
-
+        "total_timeframes": total_timeframes,
         "bullish_score": bullish_score,
         "bearish_score": bearish_score,
-
         "higher_confirmations": higher_confirmations,
         "higher_required": MINIMUM_HIGHER_CONFIRMATIONS,
         "higher_confirmation": higher_confirmation,
         "lower_confirmation": lower_confirmation,
-
         "timeframe_results": timeframe_results,
     }
