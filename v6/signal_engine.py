@@ -7,7 +7,7 @@ from .indicators import calculate_indicators
 from .market_structure import analyze_market_structure
 from .mtf_analysis import analyze_mtf
 from .validators import validate_market_data, validate_trade
-
+from .indicator_bridge import summarize_indicator_votes
 
 MINIMUM_CANDLES = 1000
 MINIMUM_ALIGNMENT = 80.0
@@ -891,5 +891,19 @@ def analyze_symbol(symbol, candles_by_timeframe):
         ]
         hold.reasons = tuple(combined)
         hold.signal.reason = "; ".join(combined)
+            # 50-indicator diagnostics; never changes trade decisions.
+    try:
+        research_summary = summarize_indicator_votes(m15)
+
+        if research_summary:
+            for result in results:
+                current_reason = result.signal.reason or ""
+                result.signal.reason = (
+                    f"{current_reason} | {research_summary}"
+                    if current_reason
+                    else research_summary
+                )
+    except Exception as error:
+        print(f"50-indicator diagnostic error: {error}")
 
     return AnalysisBatch(results)
