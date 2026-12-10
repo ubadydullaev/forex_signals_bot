@@ -1,4 +1,3 @@
-
 import unittest
 from unittest.mock import patch
 
@@ -115,6 +114,10 @@ class TestV6SignalEngine(unittest.TestCase):
             patch(
                 "v6.signal_engine.analyze_market_structure",
                 return_value=structure,
+            ),
+            patch(
+                "v6.signal_engine.apply_ensemble_filter",
+                side_effect=lambda results, candles: results,
             ),
         ):
             return analyze_symbol(self.SYMBOL, market_data)
