@@ -442,16 +442,16 @@
       "stop_loss": 1.0814288516763628,
       "take_profit": 1.076481722485456,
       "entry_timestamp": 1796918400000,
-      "last_checked_timestamp": 1796930100000,
+      "last_checked_timestamp": 1796931000000,
       "watch_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
       "notified_to": [],
-      "outcome": null,
-      "hit_timestamp": null,
-      "status": "OPEN"
+      "outcome": "TP",
+      "hit_timestamp": 1796931000000,
+      "status": "CLOSING"
     },
     "GBPUSD|M15|1796922900000|SELL": {
       "symbol": "GBPUSD",
