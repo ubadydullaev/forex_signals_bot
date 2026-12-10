@@ -1,9 +1,13 @@
+
 """V6 historical backtest using the exact live V6 signal engine.
 
-This module intentionally evaluates each historical M15 close with only
-candles that had closed by that timestamp. It passes the latest 1000 closed
-candles per timeframe to v6.signal_engine.analyze_symbol(), matching the live
-runner's candle window and strategy implementation.
+Optimizations:
+- Independent symbols run in two worker processes.
+- Historical candles are validated once per symbol/timeframe.
+- As-of windows use prevalidated candle data to avoid repeated full-window
+  closed/timestamp scans.
+- Signal engine, indicator rules, MTF rules, SL/TP and trade management
+  are intentionally unchanged.
 """
 
 import csv
@@ -12,7 +16,7 @@ import math
 import os
 from bisect import bisect_right
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from .config import SYMBOLS, TIMEFRAMES
@@ -25,10 +29,6 @@ from .validators import validate_market_data, validate_trade
 # SETTINGS
 # ============================================================
 
-# M15 backtest window: 8500 closed candles.
-# Higher timeframes include enough warm-up candles so that at the beginning
-# of the M15 test window, at least 1000 candles are already available.
-# All limits remain within data_adapter.MAX_CANDLES (10000).
 HISTORY_LIMITS = {
     "M15": 8500,
     "M30": 5250,
@@ -39,14 +39,19 @@ HISTORY_LIMITS = {
 
 MIN_HISTORY = MINIMUM_CANDLES
 ROLLING_WINDOW = MINIMUM_CANDLES
+
 OUTPUT_DIR = "backtest_results"
 OUTPUT_FILE = os.path.join(OUTPUT_DIR, "v6_trades.csv")
 DIAGNOSTICS_FILE = os.path.join(OUTPUT_DIR, "v6_diagnostics.csv")
 HOLD_REASONS_FILE = os.path.join(OUTPUT_DIR, "v6_hold_reasons.csv")
 
+# GitHub-hosted standard runners normally provide 2 vCPU.
+# Keep this conservative to avoid memory pressure.
+BACKTEST_WORKERS = 2
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
+    format="%(asctime)s %(levelname)s %(processName)s %(message)s",
 )
 logger = logging.getLogger("V6_BACKTEST")
 
@@ -62,7 +67,6 @@ def validate_cached_trade(
     take_profit,
     atr_value,
 ):
-    """Keep the public helper used by the existing unit tests."""
     validation = validate_trade(
         side=side,
         entry=entry,
@@ -110,15 +114,31 @@ def record_hold(diagnostics, reason):
 
 def candle_close_times(candles, timeframe):
     duration = TIMEFRAME_SETTINGS[timeframe]["duration_ms"]
-    return [int(candle.timestamp) + duration for candle in candles]
+    return [
+        int(candle.timestamp) + duration
+        for candle in candles
+    ]
 
 
-def as_of_candles(histories, close_times, signal_close_time):
-    """Build the same latest-1000 closed-candle input the live engine sees."""
+def as_of_candles(
+    histories,
+    close_times,
+    signal_close_time,
+    prevalidated=False,
+):
+    """Return the latest 1000 candles closed at the simulated time.
+
+    prevalidated=True is only used by run_symbol_backtest after every
+    complete history has passed validate_market_data().
+    """
+
     result = {}
 
     for timeframe in TIMEFRAMES:
-        count = bisect_right(close_times[timeframe], signal_close_time)
+        count = bisect_right(
+            close_times[timeframe],
+            signal_close_time,
+        )
 
         if count < ROLLING_WINDOW:
             return None
@@ -129,16 +149,17 @@ def as_of_candles(histories, close_times, signal_close_time):
         if len(selected) != ROLLING_WINDOW:
             return None
 
-        if not all(candle.is_closed for candle in selected):
-            return None
+        if not prevalidated:
+            if not all(candle.is_closed for candle in selected):
+                return None
 
-        # Explicit guard: no candle closing after the simulated decision time.
-        if any(
-            int(candle.timestamp) + TIMEFRAME_SETTINGS[timeframe]["duration_ms"]
-            > signal_close_time
-            for candle in selected
-        ):
-            return None
+            duration = TIMEFRAME_SETTINGS[timeframe]["duration_ms"]
+
+            if any(
+                int(candle.timestamp) + duration > signal_close_time
+                for candle in selected
+            ):
+                return None
 
         result[timeframe] = selected
 
@@ -171,12 +192,24 @@ def _candle_hit(candle, side, stop_loss, take_profit):
         return "SL"
     if tp_hit:
         return "TP"
+
     return None
 
 
-def calculate_exit(candles, start_index, side, stop_loss, take_profit):
-    """Scan forward; never guess the order when SL and TP hit in one candle."""
-    if not candles or start_index < 0 or start_index >= len(candles):
+def calculate_exit(
+    candles,
+    start_index,
+    side,
+    stop_loss,
+    take_profit,
+):
+    """Scan forward without guessing SL/TP order inside one candle."""
+
+    if (
+        not candles
+        or start_index < 0
+        or start_index >= len(candles)
+    ):
         return {
             "outcome": "OPEN",
             "exit_price": None,
@@ -185,7 +218,12 @@ def calculate_exit(candles, start_index, side, stop_loss, take_profit):
 
     for index in range(start_index, len(candles)):
         candle = candles[index]
-        outcome = _candle_hit(candle, side, stop_loss, take_profit)
+        outcome = _candle_hit(
+            candle,
+            side,
+            stop_loss,
+            take_profit,
+        )
 
         if outcome in ("TP", "SL", "AMBIGUOUS", "INVALID"):
             if outcome == "TP":
@@ -209,11 +247,13 @@ def calculate_exit(candles, start_index, side, stop_loss, take_profit):
 
 
 def calculate_r(entry, exit_price, stop_loss, side):
+    values = (entry, exit_price, stop_loss)
+
     if not all(
         isinstance(value, (int, float))
         and not isinstance(value, bool)
         and math.isfinite(value)
-        for value in (entry, exit_price, stop_loss)
+        for value in values
     ):
         return None
 
@@ -291,6 +331,7 @@ def _new_trade_from_result(result, signal_candle, index):
         return None
 
     side = str(signal.side).upper()
+
     if side not in ("BUY", "SELL"):
         return None
 
@@ -306,7 +347,16 @@ def _new_trade_from_result(result, signal_candle, index):
             return None
 
     rr = float(signal.risk_reward)
-    if rr < 1.5 and not math.isclose(rr, 1.5, rel_tol=1e-10, abs_tol=1e-12):
+
+    if (
+        rr < 1.5
+        and not math.isclose(
+            rr,
+            1.5,
+            rel_tol=1e-10,
+            abs_tol=1e-12,
+        )
+    ):
         return None
 
     return {
@@ -322,7 +372,9 @@ def _new_trade_from_result(result, signal_candle, index):
         "stop_loss": stop_loss,
         "take_profit": take_profit,
         "risk_reward": rr,
-        "technical_score": float(getattr(signal, "confidence", 0.0) or 0.0),
+        "technical_score": float(
+            getattr(signal, "confidence", 0.0) or 0.0
+        ),
         "trend": str(getattr(result, "trend", "UNKNOWN")),
         "strength": float(getattr(result, "strength", 0.0) or 0.0),
     }
@@ -347,7 +399,11 @@ def _close_trade(trade, outcome, candle, index):
             trade["stop_loss"],
             trade["side"],
         )
-        trade["r_multiple"] = round(r_value, 4) if r_value is not None else ""
+        trade["r_multiple"] = (
+            round(r_value, 4)
+            if r_value is not None
+            else ""
+        )
     else:
         trade["r_multiple"] = ""
 
@@ -360,8 +416,10 @@ def run_symbol_backtest(symbol, histories):
     diagnostics = create_diagnostics()
     m15 = histories.get("M15", [])
 
+    # Validate each complete timeframe history once.
     for timeframe in TIMEFRAMES:
         candles = histories.get(timeframe, [])
+
         validation = validate_market_data(
             candles,
             minimum_candles=MIN_HISTORY,
@@ -377,25 +435,33 @@ def run_symbol_backtest(symbol, histories):
             diagnostics["rejected_invalid"] += 1
             return [], diagnostics
 
+    # Timestamp arrays are built once and reused for all M15 decisions.
     close_times = {
-        timeframe: candle_close_times(histories[timeframe], timeframe)
+        timeframe: candle_close_times(
+            histories[timeframe],
+            timeframe,
+        )
         for timeframe in TIMEFRAMES
     }
 
     completed_trades = []
     active_trades = {}
+
     first_eligible_index = MIN_HISTORY - 1
+    total_steps = max(0, len(m15) - first_eligible_index)
 
     logger.info(
-        "%s: exact live engine simulation started | M15 candles=%s",
+        "%s: exact live engine simulation started | "
+        "M15 candles=%s | analysis points=%s",
         symbol,
         len(m15),
+        total_steps,
     )
 
     for index in range(first_eligible_index, len(m15)):
         current_candle = m15[index]
 
-        # 1) First monitor trades opened on earlier M15 candles.
+        # 1) Monitor trades opened on earlier M15 candles.
         for strategy_timeframe, trade in list(active_trades.items()):
             if index <= trade["signal_index"]:
                 continue
@@ -414,7 +480,12 @@ def run_symbol_backtest(symbol, histories):
             if outcome is None:
                 continue
 
-            _close_trade(trade, outcome, current_candle, index)
+            _close_trade(
+                trade,
+                outcome,
+                current_candle,
+                index,
+            )
             completed_trades.append(trade)
             active_trades.pop(strategy_timeframe, None)
 
@@ -425,12 +496,14 @@ def run_symbol_backtest(symbol, histories):
             elif outcome == "AMBIGUOUS":
                 diagnostics["ambiguous"] += 1
 
-        # 2) Build as-of data. Every timeframe is cut at the exact M15 close.
+        # 2) Build as-of windows.
         signal_close_time = close_times["M15"][index]
+
         candles_by_timeframe = as_of_candles(
             histories,
             close_times,
             signal_close_time,
+            prevalidated=True,
         )
 
         if candles_by_timeframe is None:
@@ -438,10 +511,34 @@ def run_symbol_backtest(symbol, histories):
 
         diagnostics["analysis_count"] += 1
 
-        # 3) Run the same production function used by v6.runner.
+        # Progress log every 250 M15 analysis points.
+        completed_steps = index - first_eligible_index + 1
+
+        if completed_steps % 250 == 0:
+            percent = (
+                completed_steps / total_steps * 100
+                if total_steps
+                else 100.0
+            )
+            logger.info(
+                "[BACKTEST PROGRESS] %s | %s/%s | %.1f%% | "
+                "entries=%s | holds=%s",
+                symbol,
+                completed_steps,
+                total_steps,
+                percent,
+                diagnostics["accepted_entries"],
+                diagnostics["hold_count"],
+            )
+
+        # 3) Exact production signal engine.
         try:
-            batch = analyze_symbol(symbol, candles_by_timeframe)
+            batch = analyze_symbol(
+                symbol,
+                candles_by_timeframe,
+            )
             results = list(batch)
+
         except Exception:
             diagnostics["rejected_invalid"] += 1
             logger.exception(
@@ -451,7 +548,7 @@ def run_symbol_backtest(symbol, histories):
             )
             continue
 
-        # 4) The live runner receives every result in the AnalysisBatch.
+        # 4) Process every result returned by the live engine.
         for result in results:
             signal = result.signal
             side = str(signal.side).upper()
@@ -470,9 +567,7 @@ def run_symbol_backtest(symbol, histories):
 
             strategy_timeframe = str(signal.timeframe)
 
-            # Same rule as runner.has_active_trade(): one active trade per
-            # symbol + strategy timeframe. A new signal is ignored until the
-            # previous trade is closed (TP, SL or AMBIGUOUS).
+            # One active trade per symbol + strategy timeframe.
             if strategy_timeframe in active_trades:
                 diagnostics["active_trade_block"] += 1
                 continue
@@ -490,7 +585,7 @@ def run_symbol_backtest(symbol, histories):
             active_trades[strategy_timeframe] = trade
             diagnostics["accepted_entries"] += 1
 
-    # 5) Positions still open at the end are not counted as wins or losses.
+    # 5) Trades still open at the end are not wins or losses.
     for trade in active_trades.values():
         trade["outcome"] = "OPEN_AT_END"
         trade["exit_time"] = ""
@@ -520,11 +615,13 @@ def run_symbol_backtest(symbol, histories):
 
 def fetch_one(task):
     symbol, timeframe, limit = task
+
     candles = get_candles(
         symbol=symbol,
         timeframe=timeframe,
         limit=limit,
     )
+
     return symbol, timeframe, candles
 
 
@@ -535,7 +632,11 @@ def load_all_histories():
         for timeframe in TIMEFRAMES
     ]
 
-    histories = {symbol: {} for symbol in SYMBOLS}
+    histories = {
+        symbol: {}
+        for symbol in SYMBOLS
+    }
+
     logger.info("Historical data loading with 5 workers")
 
     with ThreadPoolExecutor(max_workers=5) as executor:
@@ -549,7 +650,9 @@ def load_all_histories():
 
             try:
                 result_symbol, result_tf, candles = future.result()
+
                 histories[result_symbol][result_tf] = candles
+
                 logger.info(
                     "[DATA OK] %s %s: %s candles | source=%s",
                     result_symbol,
@@ -557,6 +660,7 @@ def load_all_histories():
                     len(candles),
                     candles[-1].source if candles else "none",
                 )
+
             except Exception:
                 logger.exception(
                     "[DATA ERROR] %s %s",
@@ -567,10 +671,13 @@ def load_all_histories():
     ready = {}
 
     for symbol, data in histories.items():
-        if all(timeframe in data for timeframe in TIMEFRAMES):
+        if all(tf in data for tf in TIMEFRAMES):
             ready[symbol] = data
         else:
-            missing = [tf for tf in TIMEFRAMES if tf not in data]
+            missing = [
+                tf for tf in TIMEFRAMES
+                if tf not in data
+            ]
             logger.error(
                 "%s: incomplete historical data; missing=%s",
                 symbol,
@@ -581,14 +688,22 @@ def load_all_histories():
 
 
 # ============================================================
+# PROCESS WORKER
+# ============================================================
+
+def _run_symbol_worker(task):
+    """Top-level function so ProcessPoolExecutor can pickle it."""
+    symbol, histories = task
+    return symbol, run_symbol_backtest(symbol, histories)
+
+
+# ============================================================
 # SAVE REPORTS
 # ============================================================
 
 def save_trades(trades):
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    # Keep only resolved TP/SL trades in this file. v6.cost_report.py expects
-    # numeric R values; AMBIGUOUS and OPEN trades remain in diagnostics.
     resolved = [
         trade for trade in trades
         if trade.get("outcome") in ("TP", "SL")
@@ -614,11 +729,23 @@ def save_trades(trades):
         "technical_score",
     ]
 
-    with open(OUTPUT_FILE, "w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=fields)
+    with open(
+        OUTPUT_FILE,
+        "w",
+        newline="",
+        encoding="utf-8",
+    ) as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fields,
+        )
         writer.writeheader()
+
         for trade in resolved:
-            writer.writerow({field: trade.get(field, "") for field in fields})
+            writer.writerow({
+                field: trade.get(field, "")
+                for field in fields
+            })
 
     logger.info(
         "Resolved trades saved: %s TP/SL rows to %s",
@@ -648,16 +775,33 @@ def save_diagnostics(all_diagnostics):
         "rejected_invalid",
     ]
 
-    with open(DIAGNOSTICS_FILE, "w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=fields)
+    with open(
+        DIAGNOSTICS_FILE,
+        "w",
+        newline="",
+        encoding="utf-8",
+    ) as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fields,
+        )
         writer.writeheader()
 
         for symbol, data in sorted(all_diagnostics.items()):
-            row = {key: data.get(key, 0) for key in fields if key != "symbol"}
+            row = {
+                key: data.get(key, 0)
+                for key in fields
+                if key != "symbol"
+            }
             row["symbol"] = symbol
             writer.writerow(row)
 
-    with open(HOLD_REASONS_FILE, "w", newline="", encoding="utf-8") as file:
+    with open(
+        HOLD_REASONS_FILE,
+        "w",
+        newline="",
+        encoding="utf-8",
+    ) as file:
         writer = csv.DictWriter(
             file,
             fieldnames=["symbol", "reason", "count"],
@@ -694,6 +838,7 @@ def print_report(trades):
         return
 
     groups = {}
+
     for trade in resolved:
         groups.setdefault(trade["symbol"], []).append(trade)
 
@@ -704,9 +849,18 @@ def print_report(trades):
     print("-" * 88)
 
     for symbol, items in sorted(groups.items()):
-        values = [float(item["r_multiple"]) for item in items]
-        wins = sum(item["outcome"] == "TP" for item in items)
-        losses = sum(item["outcome"] == "SL" for item in items)
+        values = [
+            float(item["r_multiple"])
+            for item in items
+        ]
+        wins = sum(
+            item["outcome"] == "TP"
+            for item in items
+        )
+        losses = sum(
+            item["outcome"] == "SL"
+            for item in items
+        )
 
         print(
             f"{symbol:<10} {len(items):>5} "
@@ -717,8 +871,14 @@ def print_report(trades):
             f"{max_drawdown(values):>9.2f}"
         )
 
-    values = [float(item["r_multiple"]) for item in resolved]
-    wins = sum(item["outcome"] == "TP" for item in resolved)
+    values = [
+        float(item["r_multiple"])
+        for item in resolved
+    ]
+    wins = sum(
+        item["outcome"] == "TP"
+        for item in resolved
+    )
 
     print("-" * 88)
     print("YAKUNLANGAN TP/SL:", len(resolved))
@@ -752,11 +912,13 @@ def print_diagnostics(all_diagnostics):
 
     for symbol, data in sorted(all_diagnostics.items()):
         print(f"\n[{symbol}]")
+
         for key, label in labels:
             print(f"{label}: {data.get(key, 0)}")
 
         if data["hold_reasons"]:
             print("ENG KO'P HOLD SABABLARI:")
+
             for reason, count in data["hold_reasons"].most_common(8):
                 print(f"  {count:>5}x | {reason}")
 
@@ -776,33 +938,97 @@ def main():
     logger.info("Timeframes: %s", TIMEFRAMES)
     logger.info("Rolling window per timeframe: %s", ROLLING_WINDOW)
     logger.info("History limits: %s", HISTORY_LIMITS)
+    logger.info("Backtest process workers: %s", BACKTEST_WORKERS)
 
     all_trades = []
     all_diagnostics = {}
+
     histories_by_symbol = load_all_histories()
 
+    available_symbols = [
+        symbol
+        for symbol in SYMBOLS
+        if symbol in histories_by_symbol
+    ]
+
+    # Process symbols concurrently. Each symbol's internal chronological
+    # simulation remains sequential and unchanged.
+    results_by_symbol = {}
+
+    if available_symbols:
+        worker_count = min(
+            BACKTEST_WORKERS,
+            len(available_symbols),
+        )
+
+        logger.info(
+            "Starting parallel symbol backtest: %s workers",
+            worker_count,
+        )
+
+        tasks = [
+            (symbol, histories_by_symbol[symbol])
+            for symbol in available_symbols
+        ]
+
+        with ProcessPoolExecutor(
+            max_workers=worker_count
+        ) as executor:
+            futures = {
+                executor.submit(
+                    _run_symbol_worker,
+                    task,
+                ): task[0]
+                for task in tasks
+            }
+
+            for future in as_completed(futures):
+                symbol = futures[future]
+
+                try:
+                    result_symbol, output = future.result()
+                    trades, diagnostics = output
+
+                    results_by_symbol[result_symbol] = (
+                        trades,
+                        diagnostics,
+                    )
+
+                    logger.info(
+                        "[SYMBOL COMPLETE] %s | trades=%s | analyses=%s",
+                        result_symbol,
+                        len(trades),
+                        diagnostics["analysis_count"],
+                    )
+
+                except Exception:
+                    logger.exception(
+                        "[BACKTEST PROCESS ERROR] %s",
+                        symbol,
+                    )
+                    results_by_symbol[symbol] = (
+                        [],
+                        create_diagnostics(),
+                    )
+                    results_by_symbol[symbol][1]["rejected_invalid"] += 1
+
+    # Preserve the configured symbol order in CSV/report output.
     for symbol in SYMBOLS:
         if symbol not in histories_by_symbol:
             all_diagnostics[symbol] = create_diagnostics()
             continue
 
-        logger.info("[BACKTEST START] %s", symbol)
+        trades, diagnostics = results_by_symbol.get(
+            symbol,
+            ([], create_diagnostics()),
+        )
 
-        try:
-            trades, diagnostics = run_symbol_backtest(
-                symbol,
-                histories_by_symbol[symbol],
-            )
-            all_trades.extend(trades)
-            all_diagnostics[symbol] = diagnostics
-
-        except Exception:
-            logger.exception("[BACKTEST ERROR] %s", symbol)
-            all_diagnostics[symbol] = create_diagnostics()
-            all_diagnostics[symbol]["rejected_invalid"] += 1
+        all_trades.extend(trades)
+        all_diagnostics[symbol] = diagnostics
 
     save_trades(all_trades)
     save_diagnostics(all_diagnostics)
+
     print_report(all_trades)
     print_diagnostics(all_diagnostics)
 
