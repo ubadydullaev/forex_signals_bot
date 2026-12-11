@@ -449,7 +449,7 @@
       ]
     },
     "BTCUSD_H1": {
-      "signature": "2026-12-11T15:00:00+00:00_SELL",
+      "signature": "2026-12-11T16:00:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -9237,9 +9237,13 @@
       "tp_notified_to": {
         "TP1": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-11T16:45:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 34.71565712501284,
@@ -9258,6 +9262,53 @@
         "structure_sell": 0
       },
       "created_at": "2026-12-11T16:16:31.179742+00:00"
+    },
+    "BTCUSD_H1_2026-12-11T16:00:00+00:00_SELL": {
+      "symbol": "BTCUSD",
+      "timeframe": "H1",
+      "side": "SELL",
+      "entry": 46743.4,
+      "sl": 47609.04375100235,
+      "tps": [
+        43420.0,
+        42737.97,
+        42540.02
+      ],
+      "tp1": 43420.0,
+      "hit_tps": [],
+      "signal_candle_time": "2026-12-11T16:00:00+00:00",
+      "signal_candle_end_ms": 1797008400000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "tp_notified_to": {
+        "TP1": [],
+        "TP2": [],
+        "TP3": []
+      },
+      "notified_to": [],
+      "status": "OPEN",
+      "result_candle_time": null,
+      "diagnostics": {
+        "score": 85,
+        "adx": 36.03118489425314,
+        "plus_di": 10.488350906317512,
+        "minus_di": 23.31074531606468,
+        "rsi": 46.18304561954767,
+        "atr": 577.095834001562,
+        "atr_risk_ratio": 1.5000000000000053,
+        "ema20": 46858.20497515623,
+        "ema50": 47413.28572309775,
+        "ema200": 49253.60521769429,
+        "supertrend": -1,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "structure_buy": 1,
+        "structure_sell": 0
+      },
+      "created_at": "2026-12-11T17:01:33.124399+00:00"
     }
   }
 }
