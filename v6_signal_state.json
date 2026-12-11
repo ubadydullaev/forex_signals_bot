@@ -53,17 +53,13 @@
       ]
     },
     "BTCUSD|M15": {
-      "signature": "1796958900000|SELL",
+      "signature": "1796999400000|SELL",
       "target_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": [
-        "1867555949",
-        "1906447505",
-        "8678763398"
-      ]
+      "delivered_to": []
     },
     "XAUUSD|M15": {
       "signature": "1796179500000|SELL",
@@ -788,6 +784,25 @@
       "take_profit": 1425.7616175688152,
       "entry_timestamp": 1796997600000,
       "last_checked_timestamp": 1796998500000,
+      "watch_users": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "notified_to": [],
+      "outcome": null,
+      "hit_timestamp": null,
+      "status": "OPEN"
+    },
+    "BTCUSD|M15|1796999400000|SELL": {
+      "symbol": "BTCUSD",
+      "side": "SELL",
+      "timeframe": "M15",
+      "entry": 45935.99,
+      "stop_loss": 46294.0161174394,
+      "take_profit": 45398.95082384089,
+      "entry_timestamp": 1796999400000,
+      "last_checked_timestamp": 1796999400000,
       "watch_users": [
         "1867555949",
         "1906447505",
