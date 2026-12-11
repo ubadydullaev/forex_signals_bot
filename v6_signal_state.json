@@ -930,7 +930,7 @@
       ],
       "outcome": "SL",
       "hit_timestamp": 1797002100000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "BTCUSD|M15|1797002100000|SELL": {
       "symbol": "BTCUSD",
