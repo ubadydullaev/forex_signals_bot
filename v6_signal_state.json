@@ -846,7 +846,7 @@
       ],
       "outcome": "SL",
       "hit_timestamp": 1797002100000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "EURUSD|M15|1797000300000|SELL": {
       "symbol": "EURUSD",
