@@ -280,7 +280,7 @@
       ]
     },
     "BTCUSD_M30": {
-      "signature": "2026-12-11T00:00:00+00:00_SELL",
+      "signature": "2026-12-11T00:30:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -449,7 +449,7 @@
       ]
     },
     "BTCUSD_H1": {
-      "signature": "2026-12-10T23:00:00+00:00_SELL",
+      "signature": "2026-12-11T00:00:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -7547,6 +7547,76 @@
         "structure_sell": 0
       },
       "created_at": "2026-12-11T00:46:11.025978+00:00"
+    },
+    "BTCUSD_M30_2026-12-11T00:30:00+00:00_SELL": {
+      "symbol": "BTCUSD",
+      "timeframe": "M30",
+      "side": "SELL",
+      "entry": 47352.51,
+      "sl": 47915.929196252044,
+      "tp1": 46379.22,
+      "signal_candle_time": "2026-12-11T00:30:00+00:00",
+      "signal_candle_end_ms": 1796950800000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "notified_to": [],
+      "status": "OPEN",
+      "diagnostics": {
+        "score": 85,
+        "adx": 38.44397464666786,
+        "plus_di": 13.03375606441993,
+        "minus_di": 24.364368235256585,
+        "rsi": 45.17307985204853,
+        "atr": 375.6127975013605,
+        "atr_risk_ratio": 1.5000000000000027,
+        "ema20": 47423.18428666922,
+        "ema50": 47932.17824883506,
+        "ema200": 48219.77633517631,
+        "supertrend": -1,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "structure_buy": 2,
+        "structure_sell": 0
+      },
+      "created_at": "2026-12-11T01:06:05.771808+00:00"
+    },
+    "BTCUSD_H1_2026-12-11T00:00:00+00:00_SELL": {
+      "symbol": "BTCUSD",
+      "timeframe": "H1",
+      "side": "SELL",
+      "entry": 47352.51,
+      "sl": 48185.49840683443,
+      "tp1": 46066.66,
+      "signal_candle_time": "2026-12-11T00:00:00+00:00",
+      "signal_candle_end_ms": 1796950800000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "notified_to": [],
+      "status": "OPEN",
+      "diagnostics": {
+        "score": 85,
+        "adx": 30.769615232886697,
+        "plus_di": 10.930915351489828,
+        "minus_di": 24.498451024676392,
+        "rsi": 40.83536513698885,
+        "atr": 555.3256045562847,
+        "atr_risk_ratio": 1.4999999999999971,
+        "ema20": 47761.77492805555,
+        "ema50": 48092.67698100969,
+        "ema200": 49701.85890593123,
+        "supertrend": -1,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "structure_buy": 2,
+        "structure_sell": 0
+      },
+      "created_at": "2026-12-11T01:06:06.594103+00:00"
     }
   }
 }
