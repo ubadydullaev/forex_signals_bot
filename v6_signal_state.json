@@ -996,7 +996,9 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
+      "notified_to": [
+        "1867555949"
+      ],
       "outcome": "TP",
       "hit_timestamp": 1797009300000,
       "status": "CLOSING"
