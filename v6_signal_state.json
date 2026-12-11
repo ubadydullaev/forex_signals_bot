@@ -98,7 +98,9 @@
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": []
+      "delivered_to": [
+        "1867555949"
+      ]
     },
     "ETHUSD|M15-ST": {
       "signature": "1796967000000|SELL",
