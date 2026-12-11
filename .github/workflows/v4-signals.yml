@@ -46,6 +46,7 @@ jobs:
         run: |
           python -m py_compile \
             bot_v4.py \
+            v4_quality_filter.py \
             v4_delivery.py \
             v4_state_store.py \
             advanced_analysis.py \
@@ -56,13 +57,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-
           CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
-
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
 
         run: |
           python v4_delivery.py
+          
