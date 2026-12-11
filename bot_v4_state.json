@@ -280,7 +280,7 @@
       ]
     },
     "BTCUSD_M30": {
-      "signature": "2026-12-11T00:30:00+00:00_SELL",
+      "signature": "2026-12-11T01:00:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -7492,8 +7492,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 39.07064393110876,
@@ -7511,7 +7515,8 @@
         "structure_buy": 1,
         "structure_sell": 0
       },
-      "created_at": "2026-12-11T00:36:21.131941+00:00"
+      "created_at": "2026-12-11T00:36:21.131941+00:00",
+      "result_candle_time": "2026-12-11T01:00:00+00:00"
     },
     "EURUSD_M15_2026-12-11T00:30:00+00:00_SELL": {
       "symbol": "EURUSD",
@@ -7722,6 +7727,41 @@
         "structure_sell": 1
       },
       "created_at": "2026-12-11T01:16:28.435011+00:00"
+    },
+    "BTCUSD_M30_2026-12-11T01:00:00+00:00_SELL": {
+      "symbol": "BTCUSD",
+      "timeframe": "M30",
+      "side": "SELL",
+      "entry": 47136.0,
+      "sl": 47691.95211080547,
+      "tp1": 46191.05,
+      "signal_candle_time": "2026-12-11T01:00:00+00:00",
+      "signal_candle_end_ms": 1796952600000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "notified_to": [],
+      "status": "OPEN",
+      "diagnostics": {
+        "score": 90,
+        "adx": 37.701393666851104,
+        "plus_di": 12.883572267737552,
+        "minus_di": 22.927923687696463,
+        "rsi": 41.200935156679925,
+        "atr": 370.634740536978,
+        "atr_risk_ratio": 1.5000000000000047,
+        "ema20": 47395.833402224525,
+        "ema50": 47900.95557241015,
+        "ema200": 48208.99047974976,
+        "supertrend": -1,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "structure_buy": 1,
+        "structure_sell": 1
+      },
+      "created_at": "2026-12-11T01:31:29.218737+00:00"
     }
   }
 }
