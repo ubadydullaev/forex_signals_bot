@@ -4,7 +4,7 @@ import time
 import base64
 import logging
 import subprocess
-
+from v4_quality_filter import approve_v4_signal
 from datetime import datetime, timedelta, timezone
 
 import requests
