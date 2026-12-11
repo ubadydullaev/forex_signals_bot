@@ -1980,6 +1980,12 @@ def main():
             try:
 
                 try:
+                    
+                # =============================================
+                # ADVANCED ANALYSIS + V4 QUALITY GATE
+                # =============================================
+
+                try:
                     advanced = run_advanced_analysis(
                         tf,
                         candles,
@@ -2002,12 +2008,49 @@ def main():
                     )
 
                 except Exception:
-
                     logging.exception(
-                        "%s %s advanced tahlil xatosi",
+                        "%s %s advanced tahlil xatosi. "
+                        "Xavfsizlik uchun signal o'tkazildi.",
                         symbol,
                         tf
                     )
+                    continue
+
+                # Asosiy V4 strategiyasi
+                signal = analyze(
+                    symbol,
+                    tf,
+                    candles,
+                    h1,
+                    h4
+                )
+
+                if signal is None:
+                    continue
+
+                # Advanced Analysis tasdig'i
+                approved, rejection_reason = approve_v4_signal(
+                    signal,
+                    advanced
+                )
+
+                if not approved:
+                    logging.info(
+                        "%s %s %s RAD ETILDI: %s",
+                        symbol,
+                        tf,
+                        signal.get("side"),
+                        rejection_reason
+                    )
+                    continue
+
+                logging.info(
+                    "%s %s %s TASDIQLANDI: %s",
+                    symbol,
+                    tf,
+                    signal["side"],
+                    rejection_reason
+                )
 
                 signal = analyze(
                     symbol,
