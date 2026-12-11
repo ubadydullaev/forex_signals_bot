@@ -95,7 +95,7 @@
       ]
     },
     "USDCHF_M15": {
-      "signature": "2026-12-11T20:45:00+00:00_BUY",
+      "signature": "2026-12-11T21:00:00+00:00_BUY",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -9601,6 +9601,53 @@
         "structure_sell": 0
       },
       "created_at": "2026-12-11T21:01:35.424262+00:00"
+    },
+    "USDCHF_M15_2026-12-11T21:00:00+00:00_BUY": {
+      "symbol": "USDCHF",
+      "timeframe": "M15",
+      "side": "BUY",
+      "entry": 0.8628,
+      "sl": 0.8620575889122135,
+      "tps": [
+        0.864385,
+        0.86532,
+        0.8657
+      ],
+      "tp1": 0.864385,
+      "hit_tps": [],
+      "signal_candle_time": "2026-12-11T21:00:00+00:00",
+      "signal_candle_end_ms": 1797023700000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "tp_notified_to": {
+        "TP1": [],
+        "TP2": [],
+        "TP3": []
+      },
+      "notified_to": [],
+      "status": "OPEN",
+      "result_candle_time": null,
+      "diagnostics": {
+        "score": 85,
+        "adx": 47.75441797333722,
+        "plus_di": 27.470810897150407,
+        "minus_di": 8.201309795863093,
+        "rsi": 60.81915290068037,
+        "atr": 0.0004949407251909994,
+        "atr_risk_ratio": 1.4999999999999991,
+        "ema20": 0.8623107090516454,
+        "ema50": 0.8616117693093844,
+        "ema200": 0.8599207284064948,
+        "supertrend": 1,
+        "h1_direction": 1,
+        "h4_direction": 1,
+        "structure_buy": 0,
+        "structure_sell": 2
+      },
+      "created_at": "2026-12-11T21:16:19.022923+00:00"
     }
   }
 }
