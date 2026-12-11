@@ -1,12 +1,14 @@
+
 import logging
 import time
 import uuid
 
 import bot_v4 as engine
+import v4_state_store
 
 
 # =========================================================
-# FOREX V4 — DELIVERY LAYER
+# FOREX V4 — DELIVERY + STATE CONNECTION
 # Strategiya va instrumentlar o'zgartirilmaydi.
 # =========================================================
 
@@ -19,12 +21,21 @@ _original_send_telegram = engine.send_telegram
 
 _signal_messages = {}
 
-# Bir martalik xabar markerlarining amal qilish muddati.
 MARKER_TTL_SECONDS = 600
 
 
 # =========================================================
-# SIGNAL FORMAT VALIDATION
+# SAFE STATE CONNECTION
+# =========================================================
+
+v4_state_store.configure(engine)
+
+engine.load_state = v4_state_store.load_state
+engine.save_state = v4_state_store.save_state
+
+
+# =========================================================
+# SIGNAL VALIDATION
 # =========================================================
 
 def validate_signal(signal):
@@ -41,19 +52,28 @@ def validate_signal(signal):
     )
 
     for key in required:
+
         if key not in signal:
             raise ValueError(
                 f"Signal maydonida xato: {key}"
             )
 
     if signal["side"] not in ("BUY", "SELL"):
-        raise ValueError("Signal yo'nalishi noto'g'ri")
+        raise ValueError(
+            "Signal yo'nalishi noto'g'ri"
+        )
 
     if not signal["tps"]:
-        raise ValueError("TP darajalari mavjud emas")
+        raise ValueError(
+            "TP darajalari mavjud emas"
+        )
 
-    if len(signal["tps"]) != len(signal["reward_risks"]):
-        raise ValueError("TP va RR soni mos emas")
+    if len(signal["tps"]) != len(
+        signal["reward_risks"]
+    ):
+        raise ValueError(
+            "TP va RR soni mos emas"
+        )
 
     return True
 
@@ -109,7 +129,9 @@ def format_public_signal(signal):
 
     for index, tp in enumerate(signal["tps"]):
 
-        rr = float(signal["reward_risks"][index])
+        rr = float(
+            signal["reward_risks"][index]
+        )
 
         lines.append(
             f"✅ TP{index + 1}: "
@@ -136,13 +158,22 @@ def format_public_signal(signal):
 def format_signal_for_delivery(signal):
 
     cleanup_markers()
+
     validate_signal(signal)
 
-    admin_message = _original_format_signal(signal)
+    admin_message = _original_format_signal(
+        signal
+    )
 
-    public_message = format_public_signal(signal)
+    public_message = format_public_signal(
+        signal
+    )
 
-    marker = "__V4_SIGNAL_" + uuid.uuid4().hex + "__"
+    marker = (
+        "__V4_SIGNAL_"
+        + uuid.uuid4().hex
+        + "__"
+    )
 
     _signal_messages[marker] = {
         "admin": (
@@ -150,7 +181,9 @@ def format_signal_for_delivery(signal):
             + "\n\n"
             + admin_message
         ),
+
         "public": public_message,
+
         "created": time.monotonic(),
     }
 
@@ -173,6 +206,7 @@ def route_telegram_message(chat_id, message):
 
         if recipient == ADMIN_ID:
             final_message = variants["admin"]
+
         else:
             final_message = variants["public"]
 
@@ -195,6 +229,7 @@ def route_telegram_message(chat_id, message):
 # =========================================================
 
 engine.format_signal = format_signal_for_delivery
+
 engine.send_telegram = route_telegram_message
 
 
@@ -210,7 +245,15 @@ if __name__ == "__main__":
     )
 
     logging.info(
-        "FOREX V4 DELIVERY ishga tushmoqda"
+        "FOREX V4 DELIVERY + SAFE STATE ishga tushmoqda"
+    )
+
+    logging.info(
+        "TP1 / TP2 / TP3 tracker ulandi"
+    )
+
+    logging.info(
+        "GitHub conflict recovery ulandi"
     )
 
     engine.main()
