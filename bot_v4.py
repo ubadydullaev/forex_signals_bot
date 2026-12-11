@@ -1977,46 +1977,31 @@ def main():
             if not candles:
                 continue
 
-            try:
+                        try:
 
-                try:
-                    
-                # =============================================
-                # ADVANCED ANALYSIS + V4 QUALITY GATE
-                # =============================================
+                # ADVANCED ANALYSIS
+                advanced = run_advanced_analysis(
+                    tf,
+                    candles,
+                    h1,
+                    h4,
+                    d1
+                )
 
-                try:
-                    advanced = run_advanced_analysis(
-                        tf,
-                        candles,
-                        h1,
-                        h4,
-                        d1
+                logging.info(
+                    "%s %s ADVANCED: signal=%s BUY=%s SELL=%s margin=%s HTF=%s",
+                    symbol,
+                    tf,
+                    advanced.get("signal"),
+                    advanced.get("buy_score"),
+                    advanced.get("sell_score"),
+                    advanced.get("score_margin"),
+                    advanced.get("structure", {}).get(
+                        "higher_timeframe_bias"
                     )
+                )
 
-                    logging.info(
-                        "%s %s ADVANCED: signal=%s BUY=%s SELL=%s margin=%s HTF=%s",
-                        symbol,
-                        tf,
-                        advanced.get("signal"),
-                        advanced.get("buy_score"),
-                        advanced.get("sell_score"),
-                        advanced.get("score_margin"),
-                        advanced.get("structure", {}).get(
-                            "higher_timeframe_bias"
-                        )
-                    )
-
-                except Exception:
-                    logging.exception(
-                        "%s %s advanced tahlil xatosi. "
-                        "Xavfsizlik uchun signal o'tkazildi.",
-                        symbol,
-                        tf
-                    )
-                    continue
-
-                # Asosiy V4 strategiyasi
+                # V4 asosiy tahlili — bir marta
                 signal = analyze(
                     symbol,
                     tf,
@@ -2028,7 +2013,7 @@ def main():
                 if signal is None:
                     continue
 
-                # Advanced Analysis tasdig'i
+                # V4 sifat filtri
                 approved, rejection_reason = approve_v4_signal(
                     signal,
                     advanced
@@ -2051,6 +2036,8 @@ def main():
                     signal["side"],
                     rejection_reason
                 )
+
+                key = f"{symbol}_{tf}"
 
                 signal = analyze(
                     symbol,
