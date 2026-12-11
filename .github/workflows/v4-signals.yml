@@ -47,6 +47,7 @@ jobs:
           python -m py_compile \
             bot_v4.py \
             v4_delivery.py \
+            v4_state_store.py \
             advanced_analysis.py \
             btc_data.py \
             signal_tracker.py
