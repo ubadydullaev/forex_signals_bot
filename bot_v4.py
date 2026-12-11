@@ -1977,7 +1977,7 @@ def main():
             if not candles:
                 continue
 
-                        try:
+          try:
 
                 # ADVANCED ANALYSIS
                 advanced = run_advanced_analysis(
@@ -2013,7 +2013,6 @@ def main():
                 if signal is None:
                     continue
 
-                # V4 sifat filtri
                 approved, rejection_reason = approve_v4_signal(
                     signal,
                     advanced
@@ -2038,16 +2037,6 @@ def main():
                 )
 
                 key = f"{symbol}_{tf}"
-
-                signal = analyze(
-                    symbol,
-                    tf,
-                    candles,
-                    h1,
-                    h4
-                )
-                
-
                 if signal is None:
                     continue
 
