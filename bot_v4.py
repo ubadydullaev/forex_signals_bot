@@ -2038,6 +2038,21 @@ def main():
 
                 key = f"{symbol}_{tf}"
 
+                signature = (
+                    f"{signal['candle_time']}_"
+                    f"{signal['side']}"
+                )
+
+                record = get_delivery_record(
+                    state,
+                    key,
+                    signature,
+                    users
+                )
+
+                if record is None:
+                    continue
+                    
 
                 # Allaqachon yuborilgan foydalanuvchilarni
                 # qayta yubormaymiz.
