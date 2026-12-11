@@ -6820,8 +6820,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "TP1_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 33.999381062723295,
@@ -6839,7 +6843,8 @@
         "structure_buy": 1,
         "structure_sell": 0
       },
-      "created_at": "2026-12-10T21:31:55.832446+00:00"
+      "created_at": "2026-12-10T21:31:55.832446+00:00",
+      "result_candle_time": "2026-12-11T03:00:00+00:00"
     },
     "US500_H4_2026-12-10T16:00:00+00:00_SELL": {
       "symbol": "US500",
@@ -6970,8 +6975,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "TP1_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 33.9104712173705,
@@ -6989,7 +6998,8 @@
         "structure_buy": 1,
         "structure_sell": 0
       },
-      "created_at": "2026-12-10T22:01:43.868972+00:00"
+      "created_at": "2026-12-10T22:01:43.868972+00:00",
+      "result_candle_time": "2026-12-11T03:00:00+00:00"
     },
     "BTCUSD_H1_2026-12-10T21:00:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -7155,8 +7165,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "TP1_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 33.827912075257196,
@@ -7174,7 +7188,8 @@
         "structure_buy": 0,
         "structure_sell": 0
       },
-      "created_at": "2026-12-10T22:31:27.243870+00:00"
+      "created_at": "2026-12-10T22:31:27.243870+00:00",
+      "result_candle_time": "2026-12-11T03:00:00+00:00"
     },
     "BTCUSD_M15_2026-12-10T22:15:00+00:00_SELL": {
       "symbol": "BTCUSD",
