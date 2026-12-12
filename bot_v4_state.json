@@ -7325,8 +7325,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 90,
         "adx": 36.30766521687283,
@@ -7344,7 +7348,8 @@
         "structure_buy": 2,
         "structure_sell": 1
       },
-      "created_at": "2026-12-10T23:31:34.666639+00:00"
+      "created_at": "2026-12-10T23:31:34.666639+00:00",
+      "result_candle_time": "2026-12-12T04:30:00+00:00"
     },
     "BTCUSD_M30_2026-12-10T23:30:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -7400,8 +7405,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 30.190769917114547,
@@ -7419,7 +7428,8 @@
         "structure_buy": 1,
         "structure_sell": 0
       },
-      "created_at": "2026-12-11T00:01:51.312044+00:00"
+      "created_at": "2026-12-11T00:01:51.312044+00:00",
+      "result_candle_time": "2026-12-12T04:00:00+00:00"
     },
     "US500_H4_2026-12-10T20:00:00+00:00_SELL": {
       "symbol": "US500",
@@ -7820,8 +7830,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 90,
         "adx": 37.701393666851104,
@@ -7839,7 +7853,8 @@
         "structure_buy": 1,
         "structure_sell": 1
       },
-      "created_at": "2026-12-11T01:31:29.218737+00:00"
+      "created_at": "2026-12-11T01:31:29.218737+00:00",
+      "result_candle_time": "2026-12-12T04:30:00+00:00"
     },
     "BTCUSD_M15_2026-12-11T01:30:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -8123,8 +8138,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 37.54592540725092,
@@ -8142,7 +8161,8 @@
         "structure_buy": 1,
         "structure_sell": 0
       },
-      "created_at": "2026-12-11T02:36:06.842060+00:00"
+      "created_at": "2026-12-11T02:36:06.842060+00:00",
+      "result_candle_time": "2026-12-12T04:30:00+00:00"
     },
     "BTCUSD_M30_2026-12-11T02:30:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -9169,9 +9189,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T04:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 34.63910548099868,
