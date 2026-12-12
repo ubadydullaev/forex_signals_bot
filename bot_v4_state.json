@@ -7953,8 +7953,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 37.371781291267276,
@@ -7972,7 +7976,8 @@
         "structure_buy": 2,
         "structure_sell": 0
       },
-      "created_at": "2026-12-11T02:01:45.597239+00:00"
+      "created_at": "2026-12-11T02:01:45.597239+00:00",
+      "result_candle_time": "2026-12-12T09:00:00+00:00"
     },
     "BTCUSD_H1_2026-12-11T01:00:00+00:00_SELL": {
       "symbol": "BTCUSD",
