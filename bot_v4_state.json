@@ -8198,8 +8198,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 90,
         "adx": 32.0023207187548,
@@ -8217,7 +8221,8 @@
         "structure_buy": 0,
         "structure_sell": 1
       },
-      "created_at": "2026-12-11T03:01:46.131139+00:00"
+      "created_at": "2026-12-11T03:01:46.131139+00:00",
+      "result_candle_time": "2026-12-12T01:00:00+00:00"
     },
     "EURUSD_M15_2026-12-11T02:45:00+00:00_SELL": {
       "symbol": "EURUSD",
@@ -8353,8 +8358,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 90,
         "adx": 33.276200929479856,
@@ -8372,7 +8381,8 @@
         "structure_buy": 1,
         "structure_sell": 1
       },
-      "created_at": "2026-12-11T04:06:28.681263+00:00"
+      "created_at": "2026-12-11T04:06:28.681263+00:00",
+      "result_candle_time": "2026-12-12T01:00:00+00:00"
     },
     "US500_H4_2026-12-11T00:00:00+00:00_SELL": {
       "symbol": "US500",
@@ -8543,8 +8553,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 33.8224082026838,
@@ -8562,7 +8576,8 @@
         "structure_buy": 0,
         "structure_sell": 0
       },
-      "created_at": "2026-12-11T05:01:42.267169+00:00"
+      "created_at": "2026-12-11T05:01:42.267169+00:00",
+      "result_candle_time": "2026-12-12T01:00:00+00:00"
     },
     "BTCUSD_M30_2026-12-11T05:00:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -8658,8 +8673,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 90,
         "adx": 34.36226377260146,
@@ -8677,7 +8696,8 @@
         "structure_buy": 0,
         "structure_sell": 1
       },
-      "created_at": "2026-12-11T06:01:36.072024+00:00"
+      "created_at": "2026-12-11T06:01:36.072024+00:00",
+      "result_candle_time": "2026-12-12T01:00:00+00:00"
     },
     "EURUSD_M30_2026-12-11T05:30:00+00:00_SELL": {
       "symbol": "EURUSD",
@@ -8853,8 +8873,12 @@
         "1906447505",
         "8678763398"
       ],
-      "notified_to": [],
-      "status": "OPEN",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
       "diagnostics": {
         "score": 85,
         "adx": 34.41973546127861,
@@ -8872,7 +8896,8 @@
         "structure_buy": 2,
         "structure_sell": 0
       },
-      "created_at": "2026-12-11T07:01:44.151531+00:00"
+      "created_at": "2026-12-11T07:01:44.151531+00:00",
+      "result_candle_time": "2026-12-12T01:00:00+00:00"
     },
     "BTCUSD_M30_2026-12-11T07:00:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -9093,9 +9118,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 35.31650532159508,
@@ -9187,9 +9216,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 34.36191951278453,
@@ -9234,9 +9267,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 35.88457661422565,
@@ -9328,9 +9365,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 36.03118489425314,
@@ -9375,9 +9416,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 35.51383008200363,
@@ -9422,9 +9467,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 35.58911907511647,
@@ -9708,9 +9757,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 35.562537915035534,
@@ -9755,9 +9808,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-12T01:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 34.75874883997743,
