@@ -9582,9 +9582,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-13T22:00:00+00:00",
       "diagnostics": {
         "score": 85,
         "adx": 25.95678350345516,
@@ -9680,9 +9684,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-13T22:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 26.330400074993655,
