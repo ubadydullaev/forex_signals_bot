@@ -179,7 +179,7 @@ def format_result(item, event):
         return f"{float(value):.{digits}f}"
 
     lines = [
-        "🟠 <b>FOREX SIGNALS V4</b>",
+        "🟣 <b>KELAJAK SARI</b>",
         "",
         f"📊 <b>{symbol} — {item['side']}</b>",
         f"⏱ Timeframe: <b>{item['timeframe']}</b>",
