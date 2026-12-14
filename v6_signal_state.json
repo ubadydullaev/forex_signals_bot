@@ -1321,7 +1321,7 @@
       ],
       "outcome": "TP",
       "hit_timestamp": 1797234300000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     }
   }
 }
