@@ -27,17 +27,13 @@
       ]
     },
     "GBPUSD|M15": {
-      "signature": "1797258600000|SELL",
+      "signature": "1797267600000|SELL",
       "target_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": [
-        "1867555949",
-        "1906447505",
-        "8678763398"
-      ]
+      "delivered_to": []
     },
     "XAGUSD|M15": {
       "signature": "1797266700000|SELL",
@@ -1889,6 +1885,25 @@
       "entry": 41.867,
       "stop_loss": 42.20867646379689,
       "take_profit": 41.35448530430465,
+      "entry_timestamp": 1797267600000,
+      "last_checked_timestamp": 1797267600000,
+      "watch_users": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "notified_to": [],
+      "outcome": null,
+      "hit_timestamp": null,
+      "status": "OPEN"
+    },
+    "GBPUSD|M15|1797267600000|SELL": {
+      "symbol": "GBPUSD",
+      "side": "SELL",
+      "timeframe": "M15",
+      "entry": 1.28501,
+      "stop_loss": 1.2863630107001882,
+      "take_profit": 1.2829804839497179,
       "entry_timestamp": 1797267600000,
       "last_checked_timestamp": 1797267600000,
       "watch_users": [
