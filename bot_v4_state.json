@@ -280,7 +280,7 @@
       ]
     },
     "BTCUSD_M30": {
-      "signature": "2026-12-14T15:30:00+00:00_SELL",
+      "signature": "2026-12-14T16:00:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -10379,6 +10379,51 @@
         "structure_sell": 0
       },
       "created_at": "2026-12-14T16:01:39.733344+00:00"
+    },
+    "BTCUSD_M30_2026-12-14T16:00:00+00:00_SELL": {
+      "symbol": "BTCUSD",
+      "timeframe": "M30",
+      "side": "SELL",
+      "entry": 47037.66,
+      "sl": 47480.203037953834,
+      "tps": [
+        46211.53,
+        45649.23
+      ],
+      "tp1": 46211.53,
+      "hit_tps": [],
+      "signal_candle_time": "2026-12-14T16:00:00+00:00",
+      "signal_candle_end_ms": 1797265800000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "tp_notified_to": {
+        "TP1": [],
+        "TP2": []
+      },
+      "notified_to": [],
+      "status": "OPEN",
+      "result_candle_time": null,
+      "diagnostics": {
+        "score": 90,
+        "adx": 27.877589239033608,
+        "plus_di": 14.926516452768107,
+        "minus_di": 18.779836785938024,
+        "rsi": 47.643590905896936,
+        "atr": 295.02869196921955,
+        "atr_risk_ratio": 1.5000000000000029,
+        "ema20": 47031.99595464113,
+        "ema50": 47304.6011970526,
+        "ema200": 47618.1605630064,
+        "supertrend": -1,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "structure_buy": 0,
+        "structure_sell": 1
+      },
+      "created_at": "2026-12-14T16:31:28.607047+00:00"
     }
   }
 }
