@@ -1488,16 +1488,16 @@
       "stop_loss": 1.2899623508728328,
       "take_profit": 1.2872564736907508,
       "entry_timestamp": 1797237900000,
-      "last_checked_timestamp": 1797247800000,
+      "last_checked_timestamp": 1797248700000,
       "watch_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
       "notified_to": [],
-      "outcome": null,
-      "hit_timestamp": null,
-      "status": "OPEN"
+      "outcome": "TP",
+      "hit_timestamp": 1797248700000,
+      "status": "CLOSING"
     },
     "BTCUSD|M15-ST|1797237900000|SELL": {
       "symbol": "BTCUSD",
