@@ -92,17 +92,13 @@
       ]
     },
     "BTCUSD|M15-ST": {
-      "signature": "1797003000000|SELL",
+      "signature": "1797237900000|SELL",
       "target_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": [
-        "1867555949",
-        "1906447505",
-        "8678763398"
-      ]
+      "delivered_to": []
     },
     "ETHUSD|M15-ST": {
       "signature": "1797003000000|SELL",
@@ -1479,6 +1475,25 @@
       "entry": 1.28888,
       "stop_loss": 1.2899623508728328,
       "take_profit": 1.2872564736907508,
+      "entry_timestamp": 1797237900000,
+      "last_checked_timestamp": 1797237900000,
+      "watch_users": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "notified_to": [],
+      "outcome": null,
+      "hit_timestamp": null,
+      "status": "OPEN"
+    },
+    "BTCUSD|M15-ST|1797237900000|SELL": {
+      "symbol": "BTCUSD",
+      "side": "SELL",
+      "timeframe": "M15-ST",
+      "entry": 47044.04,
+      "stop_loss": 47336.3206207178,
+      "take_profit": 46605.619068923304,
       "entry_timestamp": 1797237900000,
       "last_checked_timestamp": 1797237900000,
       "watch_users": [
