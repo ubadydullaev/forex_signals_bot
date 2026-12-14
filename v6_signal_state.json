@@ -72,7 +72,9 @@
         "1906447505",
         "8678763398"
       ],
-      "delivered_to": []
+      "delivered_to": [
+        "1867555949"
+      ]
     },
     "EURUSD|M15-ST": {
       "signature": "1797261300000|SELL",
