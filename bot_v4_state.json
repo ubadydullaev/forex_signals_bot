@@ -332,7 +332,7 @@
       ]
     },
     "XAGUSD_M15": {
-      "signature": "2026-12-14T05:30:00+00:00_SELL",
+      "signature": "2026-12-14T06:00:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -9960,6 +9960,53 @@
         "structure_sell": 1
       },
       "created_at": "2026-12-14T05:46:20.730190+00:00"
+    },
+    "XAGUSD_M15_2026-12-14T06:00:00+00:00_SELL": {
+      "symbol": "XAGUSD",
+      "timeframe": "M15",
+      "side": "SELL",
+      "entry": 43.223,
+      "sl": 43.46062383127668,
+      "tps": [
+        42.848,
+        42.674,
+        42.536
+      ],
+      "tp1": 42.848,
+      "hit_tps": [],
+      "signal_candle_time": "2026-12-14T06:00:00+00:00",
+      "signal_candle_end_ms": 1797228900000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "tp_notified_to": {
+        "TP1": [],
+        "TP2": [],
+        "TP3": []
+      },
+      "notified_to": [],
+      "status": "OPEN",
+      "result_candle_time": null,
+      "diagnostics": {
+        "score": 90,
+        "adx": 30.15895801924132,
+        "plus_di": 12.682749505390698,
+        "minus_di": 20.503913077477673,
+        "rsi": 35.35854808227678,
+        "atr": 0.15749220851121937,
+        "atr_risk_ratio": 1.5087973781239532,
+        "ema20": 43.40634880139169,
+        "ema50": 43.56682354809021,
+        "ema200": 43.7982329791895,
+        "supertrend": -1,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "structure_buy": 0,
+        "structure_sell": 1
+      },
+      "created_at": "2026-12-14T06:16:09.972400+00:00"
     }
   }
 }
