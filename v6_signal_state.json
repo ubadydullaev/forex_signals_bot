@@ -1454,16 +1454,16 @@
       "stop_loss": 47377.55814592123,
       "take_profit": 46665.61278111814,
       "entry_timestamp": 1797236100000,
-      "last_checked_timestamp": 1797258600000,
+      "last_checked_timestamp": 1797259500000,
       "watch_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
       "notified_to": [],
-      "outcome": null,
-      "hit_timestamp": null,
-      "status": "OPEN"
+      "outcome": "TP",
+      "hit_timestamp": 1797259500000,
+      "status": "CLOSING"
     },
     "XAGUSD|M15-ST|1797237000000|SELL": {
       "symbol": "XAGUSD",
