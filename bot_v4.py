@@ -108,7 +108,7 @@ logging.basicConfig(
 )
 
 session = requests.Session()
-session.headers.update({"User-Agent": "KelajakSari/1.0"})
+session.headers.update({"User-Agent": "KelajakSari/2.0"})
 
 
 # =========================================================
@@ -144,6 +144,24 @@ def valid_number(value):
         return math.isfinite(float(value))
     except (TypeError, ValueError):
         return False
+
+
+def valid_candle(candle):
+    keys = ("open", "high", "low", "close")
+
+    if not all(valid_number(candle.get(k)) for k in keys):
+        return False
+
+    if any(float(candle[k]) <= 0 for k in keys):
+        return False
+
+    if candle["high"] < candle["low"]:
+        return False
+
+    return (
+        candle["low"] <= candle["open"] <= candle["high"]
+        and candle["low"] <= candle["close"] <= candle["high"]
+    )
 
 
 # =========================================================
@@ -191,19 +209,10 @@ def get_binance_candles(symbol, interval, limit=1000):
                 "volume": float(item[5]),
             }
 
-            if not all(
-                valid_number(candle[k])
-                for k in ("open", "high", "low", "close", "volume")
-            ):
+            if not valid_candle(candle):
                 continue
 
-            if candle["high"] < candle["low"]:
-                continue
-
-            if not (
-                candle["low"] <= candle["open"] <= candle["high"]
-                and candle["low"] <= candle["close"] <= candle["high"]
-            ):
+            if not valid_number(candle["volume"]):
                 continue
 
             candles.append(candle)
@@ -224,7 +233,7 @@ def get_binance_candles(symbol, interval, limit=1000):
 
 # =========================================================
 # MARKET DATA — DUKASCOPY
-# Forex + Metals + US500
+# FOREX + METALS + US500
 # =========================================================
 
 def get_dukascopy_candles(symbol, interval, limit=1000):
@@ -239,6 +248,7 @@ def get_dukascopy_candles(symbol, interval, limit=1000):
     tf, lookback_days, candle_ms = TIMEFRAME_DATA[interval]
 
     now = datetime.now(timezone.utc)
+
     from_date = (
         now - timedelta(days=lookback_days)
     ).strftime("%Y-%m-%d")
@@ -282,12 +292,12 @@ def get_dukascopy_candles(symbol, interval, limit=1000):
 
     if result.returncode != 0:
         details = (
-            (result.stderr or "") + "\n" + (result.stdout or "")
+            (result.stderr or "")
+            + "\n"
+            + (result.stdout or "")
         )[-2500:]
 
-        raise RuntimeError(
-            f"Dukascopy xatosi: {details}"
-        )
+        raise RuntimeError(f"Dukascopy xatosi: {details}")
 
     if not os.path.exists(output_file):
         raise RuntimeError("Dukascopy JSON fayli topilmadi")
@@ -305,6 +315,7 @@ def get_dukascopy_candles(symbol, interval, limit=1000):
         try:
             timestamp = int(item["timestamp"])
 
+            # Faqat yopilgan shamlar
             if timestamp + candle_ms > now_ms:
                 continue
 
@@ -325,25 +336,23 @@ def get_dukascopy_candles(symbol, interval, limit=1000):
                 ),
             }
 
-            if not all(
-                valid_number(candle[k])
-                and float(candle[k]) > 0
-                for k in ("open", "high", "low", "close")
-            ):
+            if not valid_candle(candle):
                 continue
 
-            if candle["high"] < candle["low"]:
-                continue
-
-            if not (
-                candle["low"] <= candle["open"] <= candle["high"]
-                and candle["low"] <= candle["close"] <= candle["high"]
+            if (
+                candle["volume"] is not None
+                and not valid_number(candle["volume"])
             ):
-                continue
+                candle["volume"] = None
 
             by_time[timestamp] = candle
 
-        except (KeyError, TypeError, ValueError, OverflowError):
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+        ):
             continue
 
     candles = sorted(
@@ -368,14 +377,14 @@ def get_candles(symbol, interval):
 
 
 # =========================================================
-# INDICATORS
+# DATAFRAME
 # =========================================================
 
 def make_frame(candles):
     frame = pd.DataFrame(candles).copy()
 
     for column in (
-        "open", "high", "low", "close", "volume"
+        "open", "high", "low", "close", "volume", "timestamp"
     ):
         if column in frame:
             frame[column] = pd.to_numeric(
@@ -384,12 +393,17 @@ def make_frame(candles):
             )
 
     frame = frame.replace([np.inf, -np.inf], np.nan)
+
     frame = frame.dropna(
-        subset=["open", "high", "low", "close"]
+        subset=["open", "high", "low", "close", "timestamp"]
     )
 
     return frame.reset_index(drop=True)
 
+
+# =========================================================
+# INDICATORS
+# =========================================================
 
 def ema(series, period):
     return series.ewm(
@@ -424,6 +438,7 @@ def rsi(series, period=14):
         (avg_loss == 0) & (avg_gain > 0),
         100,
     )
+
     result = result.mask(
         (avg_gain == 0) & (avg_loss > 0),
         0,
@@ -514,22 +529,172 @@ def adx(frame, period=14):
     )
 
 
-def vwap(frame):
-    if "volume" not in frame:
+def anchored_vwap(m15_candles, symbol):
+    """
+    Anchored VWAP:
+    CRYPTO: UTC kun boshlanganidan.
+    METALS: London 08:00 dan.
+    INDEX: New York 09:30 dan.
+
+    M15 ma'lumotlari ishlatiladi.
+    Hajm mavjud bo'lmasa VWAP qaytarilmaydi.
+    """
+
+    if not m15_candles:
         return None
 
-    volume = frame["volume"].fillna(0)
+    frame = make_frame(m15_candles)
 
+    if len(frame) < 2 or "volume" not in frame:
+        return None
+
+    frame = frame.dropna(subset=["volume"]).copy()
+
+    if len(frame) < 2:
+        return None
+
+    frame["volume"] = pd.to_numeric(
+        frame["volume"],
+        errors="coerce",
+    )
+
+    frame = frame.dropna(subset=["volume"])
+
+    if len(frame) < 2:
+        return None
+
+    if (frame["volume"] < 0).any():
+        return None
+
+    frame["utc_time"] = pd.to_datetime(
+        frame["timestamp"],
+        unit="ms",
+        utc=True,
+    )
+
+    latest_utc = frame["utc_time"].iloc[-1]
+
+    if symbol in BINANCE_SYMBOLS:
+        # Crypto: UTC 00:00 dan
+        anchor_date = latest_utc.date()
+
+        mask = (
+            frame["utc_time"].dt.date == anchor_date
+        )
+
+    elif symbol in ("XAUUSD", "XAGUSD"):
+        # Metals: London 08:00 dan
+        london = frame["utc_time"].dt.tz_convert(
+            "Europe/London"
+        )
+
+        latest_london = london.iloc[-1]
+
+        if latest_london.hour < 8:
+            return None
+
+        anchor_date = latest_london.date()
+
+        mask = (
+            (london.dt.date == anchor_date)
+            & (london.dt.hour >= 8)
+        )
+
+    elif symbol == "US500":
+        # Index: New York 09:30 dan
+        ny = frame["utc_time"].dt.tz_convert(
+            "America/New_York"
+        )
+
+        latest_ny = ny.iloc[-1]
+
+        if (
+            latest_ny.hour < 9
+            or (
+                latest_ny.hour == 9
+                and latest_ny.minute < 30
+            )
+        ):
+            return None
+
+        anchor_date = latest_ny.date()
+
+        after_open = (
+            (ny.dt.hour > 9)
+            | (
+                (ny.dt.hour == 9)
+                & (ny.dt.minute >= 30)
+            )
+        )
+
+        mask = (
+            (ny.dt.date == anchor_date)
+            & after_open
+        )
+
+    else:
+        return None
+
+    session_frame = frame.loc[mask].copy()
+
+    if len(session_frame) < 2:
+        return None
+
+    volume = session_frame["volume"].astype(float)
+
+    # Haqiqiy hajm yoki tick-volume nol bo'lsa VWAP yo'q.
     if volume.sum() <= 0:
         return None
 
     typical = (
-        frame["high"] + frame["low"] + frame["close"]
+        session_frame["high"]
+        + session_frame["low"]
+        + session_frame["close"]
     ) / 3
 
-    weighted = typical * volume
+    result = (
+        (typical * volume).sum()
+        / volume.sum()
+    )
 
-    return weighted.sum() / volume.sum()
+    if not valid_number(result):
+        return None
+
+    return float(result)
+
+
+def volume_confirmation(m15_candles, multiplier=1.05):
+    """
+    Oxirgi yopilgan M15 hajmi oldingi 20 sham
+    o'rtacha hajmidan yuqori bo'lishi kerak.
+    """
+
+    if not m15_candles or len(m15_candles) < 21:
+        return False
+
+    frame = make_frame(m15_candles)
+
+    if "volume" not in frame:
+        return False
+
+    volumes = frame["volume"].dropna()
+
+    if len(volumes) < 21:
+        return False
+
+    previous = volumes.iloc[-21:-1]
+    current = volumes.iloc[-1]
+
+    average = previous.mean()
+
+    if (
+        not valid_number(average)
+        or not valid_number(current)
+        or average <= 0
+    ):
+        return False
+
+    return float(current) >= float(average) * multiplier
 
 
 def donchian(frame, period=20):
@@ -547,10 +712,14 @@ def donchian(frame, period=20):
 def macd(frame):
     fast = ema(frame["close"], 12)
     slow = ema(frame["close"], 26)
+
     line = fast - slow
     signal = ema(line, 9)
 
-    return float(line.iloc[-1]), float(signal.iloc[-1])
+    return (
+        float(line.iloc[-1]),
+        float(signal.iloc[-1]),
+    )
 
 
 def trend_direction(candles):
@@ -563,9 +732,13 @@ def trend_direction(candles):
     e20 = ema(close, 20).iloc[-1]
     e50 = ema(close, 50).iloc[-1]
     e200 = ema(close, 200).iloc[-1]
+
     price = float(close.iloc[-1])
 
-    if not all(valid_number(x) for x in (e20, e50, e200)):
+    if not all(
+        valid_number(x)
+        for x in (e20, e50, e200)
+    ):
         return 0
 
     if e20 > e50 > e200 and price > e20:
@@ -598,13 +771,8 @@ def forex_session_active(timestamp):
         ZoneInfo("America/New_York")
     )
 
-    london_active = (
-        8 <= london.hour < 17
-    )
-
-    new_york_active = (
-        8 <= new_york.hour < 17
-    )
+    london_active = 8 <= london.hour < 17
+    new_york_active = 8 <= new_york.hour < 17
 
     return london_active or new_york_active
 
@@ -632,10 +800,12 @@ def forex_filter(frame, d1, timestamp, side):
     return price < pivot
 
 
-def crypto_filter(frame, side):
+def crypto_filter(frame, m15, side):
     price = float(frame["close"].iloc[-1])
-    average = vwap(frame)
+    average = anchored_vwap(m15, "BTCUSD")
 
+    # Symbol aniq bo'lishi uchun analyze ichida
+    # pastdagi parametrli tekshiruv ishlatiladi.
     if average is None:
         return False
 
@@ -646,9 +816,10 @@ def crypto_filter(frame, side):
     )
 
 
-def metals_filter(frame, side):
+def metals_filter(frame, m15, symbol, side):
     price = float(frame["close"].iloc[-1])
-    average = vwap(frame)
+
+    average = anchored_vwap(m15, symbol)
 
     upper, lower = donchian(frame, 20)
 
@@ -672,7 +843,8 @@ def metals_filter(frame, side):
 
 def index_filter(frame, m15, side):
     price = float(frame["close"].iloc[-1])
-    average = vwap(frame)
+
+    average = anchored_vwap(m15, "US500")
 
     if average is None:
         return False
@@ -684,11 +856,22 @@ def index_filter(frame, m15, side):
     )
 
     if not m15:
-        return vwap_ok
+        return False
 
     try:
         ny = ZoneInfo("America/New_York")
-        current_date = candle_time(m15[-1]).astimezone(ny).date()
+
+        latest_time = candle_time(
+            m15[-1]
+        ).astimezone(ny)
+
+        # Opening Range faqat 10:00 dan keyin
+        if (
+            latest_time.hour < 10
+        ):
+            return False
+
+        current_date = latest_time.date()
 
         opening = []
 
@@ -702,11 +885,17 @@ def index_filter(frame, m15, side):
             ):
                 opening.append(candle)
 
-        if not opening:
-            return vwap_ok
+        # 09:30 va 09:45 M15 shamlarining ikkalasi kerak
+        if len(opening) < 2:
+            return False
 
-        opening_high = max(x["high"] for x in opening)
-        opening_low = min(x["low"] for x in opening)
+        opening_high = max(
+            x["high"] for x in opening
+        )
+
+        opening_low = min(
+            x["low"] for x in opening
+        )
 
         breakout = (
             price > opening_high
@@ -717,8 +906,10 @@ def index_filter(frame, m15, side):
         return vwap_ok and breakout
 
     except Exception:
-        logging.exception("US500 Opening Range hisoblash xatosi")
-        return vwap_ok
+        logging.exception(
+            "US500 Opening Range hisoblash xatosi"
+        )
+        return False
 
 
 # =========================================================
@@ -765,8 +956,14 @@ def analyze(
     if not all(
         valid_number(x)
         for x in (
-            e20, e50, e200, rsi_value,
-            atr_value, adx_value, plus_di, minus_di,
+            e20,
+            e50,
+            e200,
+            rsi_value,
+            atr_value,
+            adx_value,
+            plus_di,
+            minus_di,
         )
     ):
         return None
@@ -791,7 +988,7 @@ def analyze(
     if side == "SELL" and not 32 <= rsi_value <= 50:
         return None
 
-    # ADX and DI confirmation
+    # ADX + DI
     if adx_value < ADX_MIN[group]:
         return None
 
@@ -811,7 +1008,65 @@ def analyze(
     if h1_dir != expected or h4_dir != expected:
         return None
 
-    # Score components
+    # Market-specific filters
+    timestamp = int(current["timestamp"])
+
+    market_confirmed = False
+    volume_confirmed = False
+
+    if group == "CRYPTO":
+        average = anchored_vwap(m15, symbol)
+
+        if average is None:
+            return None
+
+        vwap_ok = (
+            entry > average
+            if side == "BUY"
+            else entry < average
+        )
+
+        volume_confirmed = volume_confirmation(
+            m15,
+            multiplier=1.05,
+        )
+
+        market_confirmed = (
+            vwap_ok and volume_confirmed
+        )
+
+    elif group == "FOREX":
+        market_confirmed = forex_filter(
+            frame,
+            d1,
+            timestamp,
+            side,
+        )
+
+    elif group == "METALS":
+        market_confirmed = metals_filter(
+            frame,
+            m15,
+            symbol,
+            side,
+        )
+
+    elif group == "INDEX":
+        volume_confirmed = volume_confirmation(
+            m15,
+            multiplier=1.05,
+        )
+
+        market_confirmed = (
+            index_filter(frame, m15, side)
+            and volume_confirmed
+        )
+
+    # Muhim: bozor filtri bajarilmasa signal yo'q
+    if not market_confirmed:
+        return None
+
+    # Score
     score = 25
 
     if h1_dir == expected and h4_dir == expected:
@@ -832,7 +1087,7 @@ def analyze(
     else:
         score += 10
 
-    # MACD confirmation
+    # MACD
     macd_line, macd_signal = macd(frame)
 
     if side == "BUY" and macd_line > macd_signal:
@@ -841,56 +1096,33 @@ def analyze(
     elif side == "SELL" and macd_line < macd_signal:
         score += 5
 
-    # Market-specific confirmation
-    timestamp = int(current["timestamp"])
+    # Market confirmation
+    score += 15
 
-    if group == "CRYPTO":
-        if crypto_filter(frame, side):
-            score += 15
-
-        if (
-            "volume" in frame
-            and frame["volume"].notna().sum() >= 20
-        ):
-            average_volume = frame["volume"].tail(20).mean()
-            current_volume = frame["volume"].iloc[-1]
-
-            if (
-                average_volume > 0
-                and current_volume >= average_volume * 1.15
-            ):
-                score += 10
-
-    elif group == "FOREX":
-        if forex_filter(frame, d1, timestamp, side):
-            score += 15
-
-    elif group == "METALS":
-        if metals_filter(frame, side):
-            score += 15
-
-    elif group == "INDEX":
-        if index_filter(frame, m15, side):
-            score += 15
+    if group in ("CRYPTO", "INDEX") and volume_confirmed:
+        score += 5
 
     score = min(100, int(score))
 
     if score < MIN_SCORE[group]:
         return None
 
-    # Stop Loss and Take Profit
+    # SL / TP
     multiplier = ATR_MULTIPLIER[group]
     risk = atr_value * multiplier
 
     if side == "BUY":
         sl = entry - risk
+
         tps = [
             entry + risk * 1.5,
             entry + risk * 2.0,
             entry + risk * 3.0,
         ]
+
     else:
         sl = entry + risk
+
         tps = [
             entry - risk * 1.5,
             entry - risk * 2.0,
@@ -938,6 +1170,7 @@ def get_users():
         headers={"X-Worker-Secret": WEBHOOK_SECRET},
         timeout=20,
     )
+
     response.raise_for_status()
 
     users = response.json().get("users", [])
@@ -1138,7 +1371,9 @@ def main():
     users = get_users()
 
     if not users:
-        raise RuntimeError("Telegram foydalanuvchilari topilmadi")
+        raise RuntimeError(
+            "Telegram foydalanuvchilari topilmadi"
+        )
 
     cache = {}
 
@@ -1146,7 +1381,10 @@ def main():
     for symbol in SYMBOLS:
         for tf, interval in TIMEFRAMES.items():
             try:
-                cache[(symbol, tf)] = get_candles(symbol, interval)
+                cache[(symbol, tf)] = get_candles(
+                    symbol,
+                    interval,
+                )
 
                 logging.info(
                     "%s %s: %s candles",
@@ -1164,11 +1402,19 @@ def main():
                 )
 
         try:
-            cache[(symbol, "D1")] = get_candles(symbol, "1d")
-        except Exception as exc:
-            logging.warning("%s D1 xatosi: %s", symbol, exc)
+            cache[(symbol, "D1")] = get_candles(
+                symbol,
+                "1d",
+            )
 
-    # Old signals TP/SL tracking
+        except Exception as exc:
+            logging.warning(
+                "%s D1 xatosi: %s",
+                symbol,
+                exc,
+            )
+
+    # TP/SL tracking
     tracking_changed = evaluate_tracked_signals(
         state,
         cache,
@@ -1183,11 +1429,14 @@ def main():
         d1 = cache.get((symbol, "D1"), [])
         m15 = cache.get((symbol, "M15"), [])
 
-        if not h1 or not h4:
+        if not h1 or not h4 or not m15:
             continue
 
         for timeframe in TIMEFRAMES:
-            candles = cache.get((symbol, timeframe), [])
+            candles = cache.get(
+                (symbol, timeframe),
+                [],
+            )
 
             if not candles:
                 continue
@@ -1207,6 +1456,7 @@ def main():
                     continue
 
                 key = f"{symbol}_{timeframe}"
+
                 signature = (
                     f"{signal['candle_time']}_{signal['side']}"
                 )
@@ -1270,7 +1520,11 @@ def main():
 
         state["signals"][key] = record
 
-        if register_tracked_signal(state, signal, record):
+        if register_tracked_signal(
+            state,
+            signal,
+            record,
+        ):
             state_changed = True
 
         state_changed = True
