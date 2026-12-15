@@ -5094,9 +5094,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T16:15:00+00:00",
       "diagnostics": {
         "score": 100,
         "adx": 22.73419494008499,
