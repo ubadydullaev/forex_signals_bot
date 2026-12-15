@@ -1,11 +1,10 @@
-
 import base64
 import copy
 import json
 import logging
 import time
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 ENGINE = None
@@ -98,10 +97,68 @@ def parse_signature_time(value):
             timestamp.replace("Z", "+00:00")
         )
 
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+
         return dt.timestamp()
 
     except Exception:
         return 0
+
+
+def parse_result_time(value):
+    if not value:
+        return None
+
+    try:
+        dt = datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+
+        return dt.astimezone(timezone.utc)
+
+    except (TypeError, ValueError):
+        return None
+
+
+def latest_result_time(old_time, new_time):
+    """
+    Ikki natija vaqtidan eng yangisini tanlaydi.
+    Eski vaqtning tasodifan saqlanib qolishiga yo'l qo'ymaydi.
+    """
+
+    if not old_time:
+        return new_time
+
+    if not new_time:
+        return old_time
+
+    old_dt = parse_result_time(old_time)
+    new_dt = parse_result_time(new_time)
+
+    if old_dt is not None and new_dt is not None:
+        if new_dt > old_dt:
+            return new_time
+
+        return old_time
+
+    if new_dt is not None:
+        return new_time
+
+    if old_dt is not None:
+        return old_time
+
+    logging.warning(
+        "Natija vaqtlarini solishtirib bo'lmadi: "
+        "old=%s new=%s",
+        old_time,
+        new_time
+    )
+
+    return new_time or old_time
 
 
 def merge_delivery_records(remote, local):
@@ -210,13 +267,10 @@ def merge_tracked_records(remote, local):
             old_time = remote.get(key)
             new_time = value
 
-            if old_time and new_time:
-                result[key] = min(
-                    old_time,
-                    new_time
-                )
-            else:
-                result[key] = old_time or new_time
+            result[key] = latest_result_time(
+                old_time,
+                new_time
+            )
 
         else:
             result[key] = deep_copy(value)
@@ -343,7 +397,7 @@ def save_state(state, sha):
             if attempt == 6:
                 raise
 
-        # 409 bo'lsa, eng yangi state qayta olinadi.
+        # 409 yoki 422 bo'lsa, eng yangi state qayta olinadi.
         latest, latest_sha = fetch_latest_state()
 
         local = merge_states(
