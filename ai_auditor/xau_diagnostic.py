@@ -4,14 +4,13 @@
 """
 KELAJAK SARI — XAUUSD DIAGNOSTIKA
 
-Faqat o'qiydi:
-- bot_v4.py strategiyasini o'zgartirmaydi;
-- Telegramga signal yubormaydi;
-- state faylini o'zgartirmaydi;
-- faqat XAUUSD M15 tarixini tekshiradi.
-
-Har bir shamda birinchi rad etish sababini va
-indikator qiymatlarini hisobotga yozadi.
+Faqat diagnostika:
+- Jonli bot strategiyasini o'zgartirmaydi.
+- Telegramga signal yubormaydi.
+- State fayllarini o'zgartirmaydi.
+- XAUUSD M15 signallarini tekshiradi.
+- VWAP va volume ma'lumotlarini alohida tahlil qiladi.
+- JSON, CSV va Markdown hisobot yaratadi.
 """
 
 from __future__ import annotations
@@ -23,13 +22,19 @@ import logging
 from pathlib import Path
 from datetime import datetime, timezone
 
-# bot_v4.py importi uchun xavfsiz audit qiymatlari.
+# Audit vaqtida bot importi uchun xavfsiz qiymatlar.
 os.environ.setdefault("TELEGRAM_BOT_TOKEN", "AUDIT_ONLY")
 os.environ.setdefault("TELEGRAM_CHAT_ID", "0")
-os.environ.setdefault("CLOUDFLARE_WORKER_URL", "https://example.invalid")
+os.environ.setdefault(
+    "CLOUDFLARE_WORKER_URL",
+    "https://example.invalid",
+)
 os.environ.setdefault("WEBHOOK_SECRET", "AUDIT_ONLY")
 os.environ.setdefault("GITHUB_TOKEN", "AUDIT_ONLY")
-os.environ.setdefault("GITHUB_REPOSITORY", "AUDIT_ONLY/AUDIT_ONLY")
+os.environ.setdefault(
+    "GITHUB_REPOSITORY",
+    "AUDIT_ONLY/AUDIT_ONLY",
+)
 
 import bot_v4 as engine
 
@@ -58,6 +63,18 @@ def now_ms():
     return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
+def safe_float(value):
+    try:
+        if value is None:
+            return None
+        result = float(value)
+        if not engine.valid_number(result):
+            return None
+        return result
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def load_history(timeframe):
     interval, duration = TIMEFRAMES[timeframe]
 
@@ -65,7 +82,7 @@ def load_history(timeframe):
 
     if not isinstance(candles, list):
         raise RuntimeError(
-            f"{timeframe}: ma'lumot ro'yxati noto'g'ri"
+            f"{timeframe}: candle ma'lumotlari noto'g'ri"
         )
 
     cleaned = []
@@ -79,15 +96,15 @@ def load_history(timeframe):
             if ts in seen:
                 continue
 
-            op = float(candle["open"])
-            hi = float(candle["high"])
-            lo = float(candle["low"])
-            cl = float(candle["close"])
+            op = safe_float(candle.get("open"))
+            hi = safe_float(candle.get("high"))
+            lo = safe_float(candle.get("low"))
+            cl = safe_float(candle.get("close"))
 
-            if not all(
-                engine.valid_number(x) and x > 0
-                for x in (op, hi, lo, cl)
-            ):
+            if None in (op, hi, lo, cl):
+                continue
+
+            if min(op, hi, lo, cl) <= 0:
                 continue
 
             if not (lo <= op <= hi and lo <= cl <= hi):
@@ -104,11 +121,8 @@ def load_history(timeframe):
             item["low"] = lo
             item["close"] = cl
 
-            if item.get("volume") is not None:
-                try:
-                    item["volume"] = float(item["volume"])
-                except (TypeError, ValueError):
-                    item["volume"] = None
+            volume = safe_float(candle.get("volume"))
+            item["volume"] = volume
 
             if not item.get("time"):
                 item["time"] = datetime.fromtimestamp(
@@ -119,15 +133,28 @@ def load_history(timeframe):
             cleaned.append(item)
             seen.add(ts)
 
-        except (KeyError, TypeError, ValueError, OverflowError):
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+        ):
             continue
 
     cleaned.sort(key=lambda x: x["timestamp"])
 
-    if len(cleaned) < MIN_HISTORY + 2:
+    required = MIN_HISTORY + TEST_BARS + 1
+
+    if timeframe == "M15" and len(cleaned) < required:
+        raise RuntimeError(
+            f"M15 shamlar yetarli emas. "
+            f"Kerak: {required}, mavjud: {len(cleaned)}"
+        )
+
+    if timeframe != "M15" and len(cleaned) < MIN_HISTORY + 2:
         raise RuntimeError(
             f"{timeframe}: shamlar yetarli emas: "
-            f"{len(cleaned)} ta"
+            f"{len(cleaned)}"
         )
 
     logging.info(
@@ -137,6 +164,36 @@ def load_history(timeframe):
     )
 
     return cleaned
+
+
+def volume_statistics(candles):
+    values = [c.get("volume") for c in candles]
+
+    present = [v for v in values if v is not None]
+    positive = [v for v in present if v > 0]
+    zero = [v for v in present if v == 0]
+    negative = [v for v in present if v < 0]
+
+    return {
+        "bars": len(values),
+        "volume_present": len(present),
+        "volume_missing": len(values) - len(present),
+        "volume_positive": len(positive),
+        "volume_zero": len(zero),
+        "volume_negative": len(negative),
+        "positive_volume_percent": (
+            round(len(positive) / len(values) * 100, 2)
+            if values else 0
+        ),
+        "average_positive_volume": (
+            round(sum(positive) / len(positive), 6)
+            if positive else None
+        ),
+        "total_positive_volume": (
+            round(sum(positive), 6)
+            if positive else 0
+        ),
+    }
 
 
 def higher_history(history, signal_close_ms):
@@ -160,55 +217,50 @@ def higher_history(history, signal_close_ms):
     return result
 
 
-def first_failure(reason, details):
-    return {
+def blocked(reason, details=None):
+    result = {
         "status": "BLOCKED",
         "reason": reason,
-        **details,
     }
+
+    if details:
+        result.update(details)
+
+    return result
 
 
 def diagnose_bar(m15_prefix, higher):
     """
-    bot_v4.py analyze() dagi XAUUSD shartlarini
-    aynan shu tartibda tekshiradi.
+    XAUUSD shartlarini botdagi tekshiruv tartibiga
+    muvofiq diagnostika qiladi.
     """
 
-    details = {}
-
     if len(m15_prefix) < MIN_HISTORY:
-        return first_failure(
-            "M15_HISTORY",
-            {"detail": "M15 tarixiy shamlar yetarli emas"},
-        )
+        return blocked("M15_HISTORY")
 
     frame = engine.make_frame(m15_prefix)
 
     if len(frame) < MIN_HISTORY:
-        return first_failure(
-            "M15_DATA",
-            {"detail": "DataFrame ichida shamlar yetarli emas"},
-        )
+        return blocked("M15_DATA")
 
     close = frame["close"]
 
-    e20 = float(engine.ema(close, 20).iloc[-1])
-    e50 = float(engine.ema(close, 50).iloc[-1])
-    e200 = float(engine.ema(close, 200).iloc[-1])
+    e20 = safe_float(engine.ema(close, 20).iloc[-1])
+    e50 = safe_float(engine.ema(close, 50).iloc[-1])
+    e200 = safe_float(engine.ema(close, 200).iloc[-1])
 
-    rsi_value = float(engine.rsi(close).iloc[-1])
-    atr_value = float(engine.atr(frame).iloc[-1])
+    rsi_value = safe_float(engine.rsi(close).iloc[-1])
+    atr_value = safe_float(engine.atr(frame).iloc[-1])
 
     adx_series, plus_series, minus_series = engine.adx(frame)
 
-    adx_value = float(adx_series.iloc[-1])
-    plus_di = float(plus_series.iloc[-1])
-    minus_di = float(minus_series.iloc[-1])
+    adx_value = safe_float(adx_series.iloc[-1])
+    plus_di = safe_float(plus_series.iloc[-1])
+    minus_di = safe_float(minus_series.iloc[-1])
 
-    entry = float(close.iloc[-1])
-    current = m15_prefix[-1]
+    entry = safe_float(close.iloc[-1])
 
-    details.update({
+    details = {
         "close": entry,
         "ema20": e20,
         "ema50": e50,
@@ -218,52 +270,59 @@ def diagnose_bar(m15_prefix, higher):
         "plus_di": plus_di,
         "minus_di": minus_di,
         "atr": atr_value,
-    })
+    }
 
-    if not all(
-        engine.valid_number(x)
-        for x in (
-            e20, e50, e200, rsi_value,
-            atr_value, adx_value, plus_di, minus_di,
+    if any(
+        value is None
+        for value in (
+            e20,
+            e50,
+            e200,
+            rsi_value,
+            atr_value,
+            adx_value,
+            plus_di,
+            minus_di,
+            entry,
         )
     ):
-        return first_failure("INVALID_INDICATORS", details)
+        return blocked("INVALID_INDICATORS", details)
 
     if atr_value <= 0:
-        return first_failure("ATR_INVALID", details)
+        return blocked("ATR_INVALID", details)
 
-    # 1. Lokal EMA trend.
+    # 1. EMA trend.
     if e20 > e50 > e200 and entry > e20:
         side = "BUY"
     elif e20 < e50 < e200 and entry < e20:
         side = "SELL"
     else:
-        return first_failure("EMA_TREND", details)
+        return blocked("EMA_TREND", details)
 
     details["side"] = side
 
     # 2. RSI.
     if side == "BUY" and not 50 <= rsi_value <= 68:
-        return first_failure("RSI", details)
+        return blocked("RSI", details)
 
     if side == "SELL" and not 32 <= rsi_value <= 50:
-        return first_failure("RSI", details)
+        return blocked("RSI", details)
 
     # 3. ADX.
     minimum_adx = engine.ADX_MIN["METALS"]
 
     if adx_value < minimum_adx:
         details["required_adx"] = minimum_adx
-        return first_failure("ADX", details)
+        return blocked("ADX", details)
 
     # 4. DI yo'nalishi.
     if side == "BUY" and plus_di <= minus_di:
-        return first_failure("DI_DIRECTION", details)
+        return blocked("DI_DIRECTION", details)
 
     if side == "SELL" and minus_di <= plus_di:
-        return first_failure("DI_DIRECTION", details)
+        return blocked("DI_DIRECTION", details)
 
-    # 5. H1 va H4 tasdig'i.
+    # 5. Yuqori timeframe tasdig'i.
     h1_dir = engine.trend_direction(higher["H1"])
     h4_dir = engine.trend_direction(higher["H4"])
     d1_dir = engine.trend_direction(higher["D1"])
@@ -275,16 +334,21 @@ def diagnose_bar(m15_prefix, higher):
     details["d1_direction"] = d1_dir
 
     if h1_dir != expected:
-        return first_failure("H1_CONFIRMATION", details)
+        return blocked("H1_CONFIRMATION", details)
 
     if h4_dir != expected:
-        return first_failure("H4_CONFIRMATION", details)
+        return blocked("H4_CONFIRMATION", details)
 
-    # 6. XAUUSD metals filter: VWAP yoki Donchian.
+    # 6. VWAP va Donchian.
     vwap = engine.anchored_vwap(m15_prefix, SYMBOL)
     upper, lower = engine.donchian(frame, 20)
 
+    vwap = safe_float(vwap)
+    upper = safe_float(upper)
+    lower = safe_float(lower)
+
     vwap_ok = False
+
     if vwap is not None:
         vwap_ok = (
             entry > vwap
@@ -293,6 +357,7 @@ def diagnose_bar(m15_prefix, higher):
         )
 
     breakout_ok = False
+
     if upper is not None and lower is not None:
         breakout_ok = (
             entry > upper
@@ -306,6 +371,14 @@ def diagnose_bar(m15_prefix, higher):
     details["vwap_confirmed"] = vwap_ok
     details["breakout_confirmed"] = breakout_ok
 
+    # VWAP qiymati yo'q bo'lsa, alohida qayd etiladi.
+    if vwap is None:
+        details["vwap_status"] = "VWAP_NONE"
+    elif vwap_ok:
+        details["vwap_status"] = "VWAP_CONFIRMED"
+    else:
+        details["vwap_status"] = "VWAP_NOT_CONFIRMED"
+
     market_confirmed = engine.metals_filter(
         frame,
         m15_prefix,
@@ -314,9 +387,9 @@ def diagnose_bar(m15_prefix, higher):
     )
 
     if not market_confirmed:
-        return first_failure("METALS_VWAP_DONCHIAN", details)
+        return blocked("METALS_VWAP_DONCHIAN", details)
 
-    # 7. Botning amaldagi score hisoblash qoidasi.
+    # 7. Score hisoblash.
     score = 25
 
     if h1_dir == expected and h4_dir == expected:
@@ -339,6 +412,12 @@ def diagnose_bar(m15_prefix, higher):
 
     macd_line, macd_signal = engine.macd(frame)
 
+    macd_line = safe_float(macd_line)
+    macd_signal = safe_float(macd_signal)
+
+    if macd_line is None or macd_signal is None:
+        return blocked("MACD_INVALID", details)
+
     if side == "BUY" and macd_line > macd_signal:
         score += 5
     elif side == "SELL" and macd_line < macd_signal:
@@ -353,9 +432,9 @@ def diagnose_bar(m15_prefix, higher):
     details["macd_signal"] = macd_signal
 
     if score < engine.MIN_SCORE["METALS"]:
-        return first_failure("SCORE_BELOW_78", details)
+        return blocked("SCORE_BELOW_MINIMUM", details)
 
-    # 8. Yakuniy tekshiruv: botning haqiqiy analyze() funksiyasi.
+    # 8. Botning haqiqiy analyze() funksiyasi bilan solishtirish.
     actual = engine.analyze(
         SYMBOL,
         "M15",
@@ -367,10 +446,7 @@ def diagnose_bar(m15_prefix, higher):
     )
 
     if actual is None:
-        return first_failure(
-            "ENGINE_MISMATCH",
-            details,
-        )
+        return blocked("ENGINE_MISMATCH", details)
 
     details["actual_score"] = actual.get("score")
     details["actual_side"] = actual.get("side")
@@ -392,16 +468,24 @@ def summarize(rows):
     total = len(rows)
     passed = counts.get("SIGNAL_CONDITIONS_MET", 0)
 
+    vwap_none = sum(
+        1 for row in rows
+        if row.get("vwap") is None
+        and row.get("reason") == "METALS_VWAP_DONCHIAN"
+    )
+
     return {
         "total_bars": total,
         "passed": passed,
         "blocked": total - passed,
+        "vwap_none_and_market_blocked": vwap_none,
         "first_rejection_reasons": counts,
     }
 
 
 def make_markdown(report):
     summary = report["summary"]
+    volume = report["volume_statistics"]
     latest = report.get("latest", {})
 
     lines = [
@@ -427,7 +511,18 @@ def make_markdown(report):
 
     lines += [
         "",
-        "## Eng oxirgi yopilgan M15 sham",
+        "## M15 volume statistikasi",
+        "",
+        "| Ko'rsatkich | Qiymat |",
+        "|---|---:|",
+    ]
+
+    for key, value in volume.items():
+        lines.append(f"| {key} | {value} |")
+
+    lines += [
+        "",
+        "## Oxirgi yopilgan M15 sham",
         "",
     ]
 
@@ -440,13 +535,57 @@ def make_markdown(report):
         "",
         "- Bu diagnostika, savdo signali emas.",
         "- Jonli bot strategiyasi o'zgartirilmagan.",
-        "- Hisoblash bot_v4.py dagi XAUUSD shartlariga asoslangan.",
-        "- Rad etish sababi birinchi bajarilmagan shart sifatida yoziladi.",
-        "- Bu natijalar kelajakdagi foydani kafolatlamaydi.",
+        "- Volume yo'qligi VWAP None sababini aniqlashga yordam beradi.",
+        "- VWAP None bo'lishining boshqa sabablari ham bo'lishi mumkin.",
+        "- Birinchi rad etish sababi qayd etiladi.",
+        "- Natijalar kelajakdagi foydani kafolatlamaydi.",
         "",
     ]
 
     return "\n".join(lines)
+
+
+def csv_safe(value):
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+
+    if value is None:
+        return ""
+
+    return value
+
+
+def write_csv(path, rows):
+    if not rows:
+        logging.warning("CSV uchun ma'lumot yo'q")
+        return
+
+    csv_rows = [
+        {key: csv_safe(value) for key, value in row.items()}
+        for row in rows
+    ]
+
+    # Barcha qatorlardagi ustunlarni yig'amiz.
+    fieldnames = sorted({
+        key
+        for row in csv_rows
+        for key in row.keys()
+    })
+
+    with path.open(
+        "w",
+        newline="",
+        encoding="utf-8-sig",
+    ) as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fieldnames,
+            extrasaction="ignore",
+            restval="",
+        )
+
+        writer.writeheader()
+        writer.writerows(csv_rows)
 
 
 def main():
@@ -461,14 +600,9 @@ def main():
 
     m15 = history["M15"]
 
-    if len(m15) < MIN_HISTORY + TEST_BARS + 1:
-        raise RuntimeError(
-            "M15 shamlar yetarli emas. "
-            f"Kerak: {MIN_HISTORY + TEST_BARS + 1}, "
-            f"mavjud: {len(m15)}"
-        )
-
     first_index = len(m15) - TEST_BARS
+    tested_candles = m15[first_index:]
+
     rows = []
 
     for index in range(first_index, len(m15)):
@@ -485,10 +619,7 @@ def main():
         )
 
         if higher is None:
-            result = {
-                "status": "BLOCKED",
-                "reason": "HIGHER_HISTORY",
-            }
+            result = blocked("HIGHER_HISTORY")
         else:
             result = diagnose_bar(
                 m15[:index + 1],
@@ -505,6 +636,20 @@ def main():
 
     summary = summarize(rows)
 
+    volume_report = {
+        "all_downloaded_m15": volume_statistics(m15),
+        "tested_300_m15": volume_statistics(tested_candles),
+    }
+
+    # VWAP None bo'lgan rad etilgan holatlar.
+    vwap_none_rows = [
+        row for row in rows
+        if row.get("reason") == "METALS_VWAP_DONCHIAN"
+        and row.get("vwap") is None
+    ]
+
+    volume_report["vwap_none_blocked_cases"] = len(vwap_none_rows)
+
     report = {
         "bot": "KELAJAK SARI",
         "symbol": SYMBOL,
@@ -512,6 +657,7 @@ def main():
         "test_bars": TEST_BARS,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "summary": summary,
+        "volume_statistics": volume_report,
         "latest": rows[-1] if rows else {},
         "bars": rows,
         "read_only": True,
@@ -521,55 +667,38 @@ def main():
     csv_path = OUT / "xau_diagnostic.csv"
     md_path = OUT / "xau_diagnostic.md"
 
+    # JSON.
     json_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2),
+        json.dumps(
+            report,
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        ),
         encoding="utf-8",
     )
 
-    # CSV uchun murakkab qiymatlarni matnga aylantiramiz.
-    csv_rows = []
-    for row in rows:
-        csv_rows.append({
-            key: (
-                json.dumps(value, ensure_ascii=False)
-                if isinstance(value, (dict, list))
-                else value
-            )
-            for key, value in row.items()
-        })
+    # CSV.
+    write_csv(csv_path, rows)
 
-    if csv_rows:
-        with csv_path.open(
-            "w",
-            newline="",
-            encoding="utf-8-sig",
-        ) as file:
-            fieldnames = sorted({
-    fieldnames = sorted({
-    key
-    for row in csv_rows
-    for key in row.keys()
-})
-
-writer = csv.DictWriter(
-    file,
-    fieldnames=fieldnames,
-    extrasaction="ignore",
-)
-            writer.writeheader()
-            writer.writerows(csv_rows)
-
+    # Markdown.
     markdown = make_markdown(report)
     md_path.write_text(markdown, encoding="utf-8")
 
     print(markdown)
 
     logging.info(
-        "XAUUSD diagnostika tugadi: %s sham, %s o'tgan, %s rad etilgan",
+        "XAUUSD diagnostika tugadi: "
+        "%s sham, %s o'tgan, %s rad etilgan",
         summary["total_bars"],
         summary["passed"],
         summary["blocked"],
     )
+
+    logging.info("Hisobotlar saqlandi:")
+    logging.info("%s", json_path)
+    logging.info("%s", csv_path)
+    logging.info("%s", md_path)
 
 
 if __name__ == "__main__":
