@@ -2337,7 +2337,7 @@
       ],
       "outcome": "SL",
       "hit_timestamp": 1797318900000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "ETHUSD|M15|1797317100000|SELL": {
       "symbol": "ETHUSD",
