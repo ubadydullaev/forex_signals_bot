@@ -772,9 +772,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T01:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 49.0368832341233,
@@ -1144,9 +1148,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T01:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 49.01011349179029,
@@ -1507,9 +1515,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T01:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 48.985255873909644,
@@ -1667,9 +1679,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T01:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 48.981716848764606,
@@ -2222,9 +2238,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T01:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 49.28520635242101,
