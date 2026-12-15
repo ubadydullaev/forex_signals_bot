@@ -131,7 +131,7 @@
       ]
     },
     "AUDUSD_M15": {
-      "signature": "2026-12-15T09:45:00+00:00_SELL",
+      "signature": "2026-12-15T10:00:00+00:00_SELL",
       "target_users": [
         "1867555949",
         "1906447505",
@@ -3035,9 +3035,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T10:00:00+00:00",
       "diagnostics": {
         "score": 100,
         "adx": 52.37284070507114,
@@ -3465,9 +3469,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T10:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 26.87625259207941,
@@ -3821,9 +3829,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T10:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 23.74752281439689,
@@ -4096,6 +4108,49 @@
         "h4_direction": 1
       },
       "created_at": "2026-12-15T10:01:50.372385+00:00"
+    },
+    "AUDUSD_M15_2026-12-15T10:00:00+00:00_SELL": {
+      "symbol": "AUDUSD",
+      "timeframe": "M15",
+      "side": "SELL",
+      "entry": 0.64437,
+      "sl": 0.6451268896077312,
+      "tps": [
+        0.6432346655884031,
+        0.6428562207845376,
+        0.6420993311768064
+      ],
+      "tp1": 0.6432346655884031,
+      "hit_tps": [],
+      "signal_candle_time": "2026-12-15T10:00:00+00:00",
+      "signal_candle_end_ms": 1797329700000,
+      "delivered_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "tp_notified_to": {
+        "TP1": [],
+        "TP2": [],
+        "TP3": []
+      },
+      "notified_to": [],
+      "status": "OPEN",
+      "result_candle_time": null,
+      "diagnostics": {
+        "score": 95,
+        "adx": 23.438799212484156,
+        "plus_di": 17.779849605081274,
+        "minus_di": 25.338350420875788,
+        "rsi": 42.18821901672554,
+        "atr": 0.0005045930718208008,
+        "ema20": 0.644876792965941,
+        "ema50": 0.6451837796613487,
+        "ema200": 0.6480179082603807,
+        "h1_direction": -1,
+        "h4_direction": -1
+      },
+      "created_at": "2026-12-15T10:16:22.717944+00:00"
     }
   }
 }
