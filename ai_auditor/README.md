@@ -1,62 +1,82 @@
-# FREE FOREX AI AUDITOR
+# KELAJAK SARI — FREE AI AUDITOR
 
-V4 va V6 Forex botlari uchun mustaqil, bepul va read-only auditor.
+Kelajak sari Forex signal botining mustaqil, bepul va read-only auditori.
 
 ## Vazifalari
 
-- V4 signal natijalarini tekshirish.
-- V6 signal natijalarini tekshirish.
-- TP1 ga yetib, keyin SL bo'lgan V4 signallarini TP1 muvaffaqiyati deb hisoblash.
-- TP1 ga yetmasdan SL bo'lgan signallarni alohida sanash.
-- Instrumentlar bo'yicha natijalarni chiqarish.
+- Kelajak sari signal natijalarini tahlil qilish.
+- TP1, TP2 va TP3 natijalarini hisoblash.
+- TP1 ga yetmasdan SL bo'lgan signallarni sanash.
+- TP1 dan keyin SL bo'lgan signallarni alohida ko'rsatish.
+- Ochiq va noaniq signallarni ajratish.
+- Har bir instrument natijasini chiqarish.
 - Timeframe bo'yicha natijalarni chiqarish.
-- V4 diagnostika indikatorlarini natijalar bilan taqqoslash.
-- Hisobotlarni Markdown va JSON formatida saqlash.
+- Instrument + timeframe natijalarini chiqarish.
+- Saqlangan indikator diagnostikasini solishtirish.
+- Bot strategiyasi konfiguratsiyasini tekshirish.
+- Signal tracker kodidagi muhim holatlarni tekshirish.
+
+## Asosiy strategiya
+
+Auditor quyidagi fayldagi haqiqiy strategiyani tekshiradi:
+
+- bot_v4.py
+
+Asosiy qoidalar:
+- Signal timeframe: M15.
+- H1 va H4 trend tasdig'i.
+- D1 yo'nalish bonusi.
+- EMA20, EMA50, EMA200.
+- RSI.
+- ADX va DI.
+- MACD.
+- Instrument turiga mos bozor filtrlari.
+- ATR asosidagi SL.
+- TP1 = 1.5R.
+- TP2 = 2.0R.
+- TP3 = 3.0R.
+
+## Natijalarni hisoblash
+
+TP1 ga yetgan signal keyinchalik SL bo'lsa ham TP1 muvaffaqiyati hisoblanadi.
+
+TP1 ga yetmasdan SL bo'lgan signal zarar hisoblanadi.
+
+Bir shamda TP va SL tegsa, signal AMBIGUOUS hisoblanadi.
+
+Ochiq va noaniq signallar Win Rate hisobiga kiritilmaydi.
 
 ## Xavfsizlik
 
-Auditor quyidagi fayllarni o'zgartirmaydi:
+Auditor quyidagilarni o'zgartirmaydi:
 
 - bot_v4.py
 - signal_tracker.py
 - v4_delivery.py
-- V6 kodlari
-- V4/V6 strategiya sozlamalari
+- v4_quality_filter.py
+- v4_state_store.py
+- kelajak_sari_state.json
 
-Auditor faqat mavjud JSON holat fayllarini o'qiydi.
+Auditor faqat o'qiydi va hisobot yaratadi.
 
 ## Ishga tushirish
 
-GitHub repository ichida:
+GitHub → Actions → KELAJAK SARI AI AUDITOR → Run workflow.
 
-Actions → FREE FOREX AI AUDITOR → Run workflow
-
-Yoki har kuni avtomatik ishga tushadi.
+Har kuni avtomatik tekshiruv ham bajariladi.
 
 ## Hisobot
 
-Actions ichidagi muvaffaqiyatli run sahifasida:
+Actions → muvaffaqiyatli run → Artifacts:
 
-Artifacts → forex-audit-report
+kelajak-sari-audit-report
 
-Hisobot ichida:
-
+Ichida:
 - latest_report.md
 - latest_report.json
 
-## Hisoblash qoidasi
-
-V4:
-- TP1 ga yetgan signal muvaffaqiyat hisoblanadi.
-- TP1 dan keyingi SL alohida ko'rsatiladi.
-- TP1 ga yetmasdan SL bo'lgan signal zarar hisoblanadi.
-- Ochiq va noaniq signallar Win Rate hisobiga kiritilmaydi.
-
-V6:
-- Hozirgi state formatidagi TP, SL, AMBIGUOUS va OPEN natijalari sanaladi.
-
 ## Cheklov
 
-Birinchi versiya saqlangan natijalarni tahlil qiladi.
-Bu tarixiy shamlar asosida indikatorlarni mustaqil backtest qilish emas.
-Keyingi bosqichda tarixiy candle ma'lumotlari bilan indikator va strategiya backtest moduli qo'shiladi.
+Ushbu versiya saqlangan signal natijalarini va strategiya kodini tekshiradi.
+
+Mustaqil tarixiy candle backtesti hali qo'shilmagan.
