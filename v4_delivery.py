@@ -1,16 +1,28 @@
 import logging
 import time
 import uuid
+from datetime import datetime, timedelta
 
 import bot_v4 as engine
 import v4_state_store
 
 BOT_LABEL = "🟣 KELAJAK SARI"
-
 ADMIN_ID = str(engine.ADMIN_ID)
+
+# Takroriy signal himoyasi
+SIGNAL_COOLDOWN_MINUTES = 15
+
+TERMINAL_STATUSES = {
+    "SL_HIT",
+    "AMBIGUOUS",
+    "TP1_HIT",
+    "TP2_HIT",
+    "TP3_HIT",
+}
 
 _original_format_signal = engine.format_signal
 _original_send_telegram = engine.send_telegram
+_original_get_delivery_record = engine.get_delivery_record
 
 _signal_messages = {}
 MARKER_TTL_SECONDS = 600
@@ -49,6 +61,138 @@ def validate_signal(signal):
         raise ValueError("TP va RR soni mos emas")
 
     return True
+
+
+def parse_datetime(value):
+    if not value:
+        return None
+
+    try:
+        result = datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+
+        if result.tzinfo is None:
+            return None
+
+        return result
+
+    except (TypeError, ValueError):
+        return None
+
+
+def duplicate_signal_blocked(state, signal):
+    symbol = str(signal["symbol"]).upper()
+    timeframe = str(signal["timeframe"]).upper()
+
+    tracked = state.get("tracked_signals", {})
+
+    if not isinstance(tracked, dict):
+        return False
+
+    now = datetime.now().astimezone()
+    latest_finished = None
+
+    for item in tracked.values():
+        if not isinstance(item, dict):
+            continue
+
+        old_symbol = str(
+            item.get("symbol", "")
+        ).upper()
+
+        old_timeframe = str(
+            item.get("timeframe", "")
+        ).upper()
+
+        if old_symbol != symbol:
+            continue
+
+        if old_timeframe != timeframe:
+            continue
+
+        status = str(
+            item.get("status", "OPEN")
+        ).upper()
+
+        # Shu instrument/timeframe bo'yicha
+        # ochiq signal bor ekan, yangi signal yo'q.
+        if status == "OPEN":
+            logging.info(
+                "DUPLICATE BLOCK: %s %s — "
+                "oldingi signal hali OPEN",
+                symbol,
+                timeframe,
+            )
+            return True
+
+        # Yakunlangan signal vaqtini topamiz.
+        if status in TERMINAL_STATUSES:
+            created = parse_datetime(
+                item.get("created_at")
+            )
+
+            if created is None:
+                created = parse_datetime(
+                    item.get("signal_candle_time")
+                )
+
+            if created is not None:
+                if latest_finished is None or created > latest_finished:
+                    latest_finished = created
+
+    # Oxirgi signal tugaganidan keyin 15 daqiqa kutish.
+    if latest_finished is not None:
+        elapsed = now - latest_finished
+
+        if elapsed < timedelta(
+            minutes=SIGNAL_COOLDOWN_MINUTES
+        ):
+            remaining = (
+                timedelta(minutes=SIGNAL_COOLDOWN_MINUTES)
+                - elapsed
+            ).total_seconds() / 60
+
+            logging.info(
+                "COOLDOWN BLOCK: %s %s — "
+                "%.1f daqiqa kutish kerak",
+                symbol,
+                timeframe,
+                remaining,
+            )
+            return True
+
+    return False
+
+
+def guarded_get_delivery_record(
+    state,
+    key,
+    signature,
+    users,
+):
+    # Avval mavjud sham/signature himoyasi.
+    record = _original_get_delivery_record(
+        state,
+        key,
+        signature,
+        users,
+    )
+
+    if record is None:
+        return None
+
+    # Keyin ochiq signal va cooldown himoyasi.
+    if duplicate_signal_blocked(
+        state,
+        {
+            "symbol": key.split("_")[0],
+            "timeframe": key.split("_")[1],
+        },
+    ):
+        return None
+
+    return record
 
 
 def cleanup_markers():
@@ -152,6 +296,8 @@ def route_telegram_message(chat_id, message):
     )
 
 
+# Himoya funksiyasini asosiy botga ulash.
+engine.get_delivery_record = guarded_get_delivery_record
 engine.format_signal = format_signal_for_delivery
 engine.send_telegram = route_telegram_message
 
@@ -163,6 +309,12 @@ if __name__ == "__main__":
     )
 
     logging.info("KELAJAK SARI DELIVERY ishga tushmoqda")
+    logging.info("Takroriy signal himoyasi: ACTIVE")
+    logging.info("Ochiq signal blokirovkasi: ACTIVE")
+    logging.info(
+        "Yakunlangan signaldan keyingi tanaffus: %s daqiqa",
+        SIGNAL_COOLDOWN_MINUTES,
+    )
     logging.info("TP/SL tracker ulandi")
     logging.info("GitHub state saqlash tizimi ulandi")
 
