@@ -2172,7 +2172,7 @@
       ],
       "outcome": "TP",
       "hit_timestamp": 1797316200000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "ETHUSD|M15-ST|1797294600000|SELL": {
       "symbol": "ETHUSD",
