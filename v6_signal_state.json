@@ -1835,7 +1835,7 @@
       ],
       "outcome": "TP",
       "hit_timestamp": 1797312600000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "XAUUSD|M15|1797263100000|SELL": {
       "symbol": "XAUUSD",
