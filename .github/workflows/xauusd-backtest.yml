@@ -1,0 +1,63 @@
+name: XAUUSD KELAJAK SARI BACKTEST
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xauusd-kelajak-backtest
+  cancel-in-progress: false
+
+jobs:
+  xauusd-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Dukascopy downloader
+        run: |
+          npm install --no-save dukascopy-node@1.52.0
+
+      - name: Compile files
+        run: |
+          python -m py_compile bot_v4.py
+          python -m py_compile signal_tracker.py
+          python -m py_compile ai_auditor/kelajak_backtest.py
+          python -m py_compile ai_auditor/xauusd_backtest.py
+
+      - name: Run XAUUSD only backtest
+        run: |
+          python -m ai_auditor.xauusd_backtest
+
+      - name: Upload XAUUSD reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-kelajak-backtest
+          path: |
+            ai_auditor/xauusd_reports/xauusd_backtest.json
+            ai_auditor/xauusd_reports/xauusd_backtest.csv
+            ai_auditor/xauusd_reports/xauusd_backtest.md
+          if-no-files-found: warn
+          retention-days: 30
