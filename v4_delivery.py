@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 import bot_v4 as engine
 import v4_state_store
 
+v4_state_store.configure(engine)
+
 BOT_LABEL = "🟣 KELAJAK SARI"
 ADMIN_ID = str(engine.ADMIN_ID)
 
