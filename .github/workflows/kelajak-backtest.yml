@@ -39,16 +39,17 @@ jobs:
         run: |
           npm install --no-save dukascopy-node@1.52.0
 
-      - name: Compile auditor
+      - name: Compile auditor and bot
         run: |
           python -m py_compile ai_auditor/kelajak_backtest.py
           python -m py_compile bot_v4.py
+          python -m py_compile signal_tracker.py
 
-      - name: Run Kelajak Sari backtest
+      - name: Run Kelajak Sari historical backtest
         run: |
           python ai_auditor/kelajak_backtest.py
 
-      - name: Upload backtest results
+      - name: Upload backtest reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
