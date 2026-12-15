@@ -2498,7 +2498,7 @@
       ],
       "outcome": "SL",
       "hit_timestamp": 1797327900000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "GBPUSD|M15-ST|1797327000000|SELL": {
       "symbol": "GBPUSD",
