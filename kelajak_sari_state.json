@@ -359,9 +359,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:00:00+00:00",
       "diagnostics": {
         "score": 100,
         "adx": 37.409089246900905,
@@ -521,9 +525,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T06:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 33.672675816091484,
@@ -1376,9 +1384,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T12:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 44.52933974242209,
@@ -1536,9 +1548,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T06:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 33.74844651825579,
@@ -1954,9 +1970,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:00:00+00:00",
       "diagnostics": {
         "score": 100,
         "adx": 38.211808496327414,
@@ -2269,9 +2289,13 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-15T06:00:00+00:00",
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 33.84865369592918,
@@ -3212,9 +3236,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 62.715713465840935,
@@ -3762,9 +3790,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:45:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 23.297755849798182,
@@ -3942,9 +3974,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 61.832397019639544,
@@ -4206,9 +4242,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:45:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 23.438799212484156,
@@ -4386,9 +4426,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 59.959563236523415,
@@ -4515,9 +4559,13 @@
         "TP2": [],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": null,
+      "notified_to": [
+        "1867555949",
+        "1906447505",
+        "8678763398"
+      ],
+      "status": "SL_HIT",
+      "result_candle_time": "2026-12-15T14:45:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 22.776979701146924,
