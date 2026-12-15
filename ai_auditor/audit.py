@@ -320,9 +320,9 @@ def indicator_report(indicators):
     lines = [
         "### V4 indikator ko'rsatkichlari",
         "",
-        "Quyidagi qiymatlar TP1 ga yetgan va TP1 ga yetmasdan SL bo'lgan "
-        "signallarning saqlangan diagnostika qiymatlari o'rtachasidir. "
-        "Bu sabab-oqibat yoki indikator samaradorligi isboti emas.",
+        "Bu qiymatlar TP1 ga yetgan va TP1 ga yetmasdan SL bo'lgan "
+        "signallarning diagnostika o'rtachalaridir. Bu mustaqil "
+        "backtest yoki sabab-oqibat isboti emas.",
         "",
         "| Indikator | TP1 o'rtacha | SL o'rtacha | TP1 soni | SL soni |",
         "|---|---:|---:|---:|---:|",
@@ -335,20 +335,16 @@ def indicator_report(indicators):
         win_avg = statistics.mean(wins) if wins else None
         loss_avg = statistics.mean(losses) if losses else None
 
+        win_text = f"{win_avg:.4f}" if win_avg is not None else "N/A"
+        loss_text = f"{loss_avg:.4f}" if loss_avg is not None else "N/A"
+
         lines.append(
-            f"| {name} | "
-            f"{win_avg:.4f}" if win_avg is not None else f"| {name} | N/A"
+            f"| {name} | {win_text} | {loss_text} | "
+            f"{len(wins)} | {len(losses)} |"
         )
 
-        if win_avg is not None:
-            lines[-1] += " |"
-        lines[-1] += (
-            f" {loss_avg:.4f}" if loss_avg is not None else " N/A"
-        )
-        lines[-1] += f" | {len(wins)} | {len(losses)} |"
-
-    if len(lines) == 6:
-        lines.append("| Hozircha diagnostika ma'lumoti yo'q | - | - | 0 | 0 |")
+    if not indicators:
+        lines.append("| Ma'lumot yo'q | N/A | N/A | 0 | 0 |")
 
     return lines
 
