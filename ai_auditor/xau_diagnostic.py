@@ -544,10 +544,18 @@ def main():
             newline="",
             encoding="utf-8-sig",
         ) as file:
-            writer = csv.DictWriter(
-                file,
-                fieldnames=list(csv_rows[0].keys()),
-            )
+            fieldnames = sorted({
+    fieldnames = sorted({
+    key
+    for row in csv_rows
+    for key in row.keys()
+})
+
+writer = csv.DictWriter(
+    file,
+    fieldnames=fieldnames,
+    extrasaction="ignore",
+)
             writer.writeheader()
             writer.writerows(csv_rows)
 
