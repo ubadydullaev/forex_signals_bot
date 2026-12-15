@@ -47,7 +47,7 @@ jobs:
 
       - name: Run Kelajak Sari historical backtest
         run: |
-          python ai_auditor/kelajak_backtest.py
+          python -m ai_auditor.kelajak_backtest
 
       - name: Upload backtest reports
         if: always()
