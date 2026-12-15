@@ -1896,7 +1896,7 @@
       ],
       "outcome": "SL",
       "hit_timestamp": 1797301800000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "XAGUSD|M15-ST|1797267600000|SELL": {
       "symbol": "XAGUSD",
