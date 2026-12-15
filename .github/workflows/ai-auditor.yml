@@ -1,35 +1,43 @@
-name: FREE FOREX AI AUDITOR
+name: KELAJAK SARI AI AUDITOR
 
 on:
   workflow_dispatch:
+
   schedule:
     - cron: "0 4 * * *"
 
 permissions:
   contents: read
 
+concurrency:
+  group: kelajak-sari-ai-auditor
+  cancel-in-progress: true
+
 jobs:
   audit:
-    name: V4 V6 Signal Audit
+    name: Kelajak Sari Read Only Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
-      - name: Repository checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Python setup
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Run Forex Auditor
-        run: python ai_auditor/audit.py
+      - name: Run auditor
+        run: |
+          python -m py_compile ai_auditor/audit.py
+          python ai_auditor/audit.py
 
       - name: Upload audit reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: forex-audit-report
+          name: kelajak-sari-audit-report
           path: ai_auditor/reports/
           if-no-files-found: warn
           retention-days: 30
