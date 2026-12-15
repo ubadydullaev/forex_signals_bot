@@ -1495,7 +1495,7 @@ def main():
         if not h1 or not h4 or not m15:
             continue
 
-        for timeframe in TIMEFRAMES:
+        for timeframe in ("M15",):
             candles = cache.get(
                 (symbol, timeframe),
                 [],
