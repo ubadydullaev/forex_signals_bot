@@ -2224,16 +2224,16 @@
       "stop_loss": 45164.51680425017,
       "take_profit": 44202.99979362476,
       "entry_timestamp": 1797307200000,
-      "last_checked_timestamp": 1797314400000,
+      "last_checked_timestamp": 1797315300000,
       "watch_users": [
         "1867555949",
         "1906447505",
         "8678763398"
       ],
       "notified_to": [],
-      "outcome": null,
-      "hit_timestamp": null,
-      "status": "OPEN"
+      "outcome": "TP",
+      "hit_timestamp": 1797315300000,
+      "status": "CLOSING"
     },
     "EURUSD|M15|1797309900000|SELL": {
       "symbol": "EURUSD",
