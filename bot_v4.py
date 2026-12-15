@@ -467,66 +467,61 @@ def atr(frame, period=14):
 
 
 def adx(frame, period=14):
+    """ADX with consistent Wilder smoothing for TR and directional movement."""
     up = frame["high"].diff()
     down = -frame["low"].diff()
 
     plus_dm = pd.Series(
-        np.where(
-            (up > down) & (up > 0),
-            up,
-            0.0,
-        ),
+        np.where((up > down) & (up > 0), up, 0.0),
         index=frame.index,
+        dtype="float64",
     )
-
     minus_dm = pd.Series(
-        np.where(
-            (down > up) & (down > 0),
-            down,
-            0.0,
-        ),
+        np.where((down > up) & (down > 0), down, 0.0),
         index=frame.index,
+        dtype="float64",
     )
 
-    tr = atr(frame, period).replace(0, np.nan)
+    previous_close = frame["close"].shift(1)
+    true_range = pd.concat(
+        [
+            frame["high"] - frame["low"],
+            (frame["high"] - previous_close).abs(),
+            (frame["low"] - previous_close).abs(),
+        ],
+        axis=1,
+    ).max(axis=1)
 
-    plus_di = (
-        100
-        * plus_dm.ewm(
-            alpha=1 / period,
-            adjust=False,
-        ).mean()
-        / tr
-    )
+    smooth_tr = true_range.ewm(
+        alpha=1 / period,
+        adjust=False,
+        min_periods=period,
+    ).mean().replace(0, np.nan)
 
-    minus_di = (
-        100
-        * minus_dm.ewm(
-            alpha=1 / period,
-            adjust=False,
-        ).mean()
-        / tr
-    )
+    smooth_plus = plus_dm.ewm(
+        alpha=1 / period,
+        adjust=False,
+        min_periods=period,
+    ).mean()
 
+    smooth_minus = minus_dm.ewm(
+        alpha=1 / period,
+        adjust=False,
+        min_periods=period,
+    ).mean()
+
+    plus_di = 100 * smooth_plus / smooth_tr
+    minus_di = 100 * smooth_minus / smooth_tr
     denominator = (plus_di + minus_di).replace(0, np.nan)
 
-    dx = (
-        100
-        * (plus_di - minus_di).abs()
-        / denominator
-    )
-
+    dx = 100 * (plus_di - minus_di).abs() / denominator
     adx_value = dx.ewm(
         alpha=1 / period,
         adjust=False,
         min_periods=period,
     ).mean()
 
-    return (
-        adx_value.fillna(0),
-        plus_di.fillna(0),
-        minus_di.fillna(0),
-    )
+    return adx_value.fillna(0), plus_di.fillna(0), minus_di.fillna(0)
 
 
 def anchored_vwap(m15_candles, symbol):
@@ -823,20 +818,22 @@ def metals_filter(frame, m15, symbol, side):
 
     upper, lower = donchian(frame, 20)
 
-    if average is None or upper is None:
-        return False
+    # VWAP mavjud bo'lmasa ham mustaqil Donchian breakout tekshiriladi.
+    vwap_ok = False
+    if average is not None:
+        vwap_ok = (
+            price > average
+            if side == "BUY"
+            else price < average
+        )
 
-    vwap_ok = (
-        price > average
-        if side == "BUY"
-        else price < average
-    )
-
-    breakout_ok = (
-        price > upper
-        if side == "BUY"
-        else price < lower
-    )
+    breakout_ok = False
+    if upper is not None and lower is not None:
+        breakout_ok = (
+            price > upper
+            if side == "BUY"
+            else price < lower
+        )
 
     return vwap_ok or breakout_ok
 
@@ -910,6 +907,65 @@ def index_filter(frame, m15, side):
             "US500 Opening Range hisoblash xatosi"
         )
         return False
+
+
+# =========================================================
+# SYMBOL QUALITY FILTERS
+# =========================================================
+
+def symbol_quality_filter(symbol, side, entry, e20, rsi_value,
+                          adx_value, plus_di, minus_di, atr_value, frame):
+    """
+    Qo'shimcha sifat filtri faqat oldingi kuzatuvlarda
+    TP1 dan oldin SL ko'p qayd etilgan juftliklarga qo'llanadi.
+    """
+    settings = {
+        "USDCHF": {
+            "adx": 20, "di_gap": 3.0, "body": 0.35,
+            "ema_atr": 0.90, "buy_rsi": (52, 65), "sell_rsi": (35, 48),
+        },
+        "USDCAD": {
+            "adx": 20, "di_gap": 3.0, "body": 0.35,
+            "ema_atr": 0.90, "buy_rsi": (52, 65), "sell_rsi": (35, 48),
+        },
+        "GBPUSD": {
+            "adx": 19, "di_gap": 2.0, "body": 0.30,
+            "ema_atr": 1.10, "buy_rsi": (52, 66), "sell_rsi": (34, 48),
+        },
+    }
+
+    cfg = settings.get(symbol)
+    if cfg is None:
+        return True
+
+    if adx_value < cfg["adx"]:
+        return False
+
+    di_gap = (
+        plus_di - minus_di
+        if side == "BUY"
+        else minus_di - plus_di
+    )
+    if di_gap < cfg["di_gap"]:
+        return False
+
+    if abs(entry - e20) / atr_value > cfg["ema_atr"]:
+        return False
+
+    last = frame.iloc[-1]
+    candle_range = float(last["high"] - last["low"])
+    if candle_range <= 0:
+        return False
+
+    body_ratio = abs(float(last["close"] - last["open"])) / candle_range
+    if body_ratio < cfg["body"]:
+        return False
+
+    low, high = cfg["buy_rsi"] if side == "BUY" else cfg["sell_rsi"]
+    if not low <= rsi_value <= high:
+        return False
+
+    return True
 
 
 # =========================================================
@@ -996,6 +1052,13 @@ def analyze(
         return None
 
     if side == "SELL" and minus_di <= plus_di:
+        return None
+
+    # Selected-symbol quality gate; other instruments are unchanged.
+    if not symbol_quality_filter(
+        symbol, side, entry, float(e20), rsi_value,
+        adx_value, plus_di, minus_di, atr_value, frame,
+    ):
         return None
 
     # Higher timeframe confirmation
