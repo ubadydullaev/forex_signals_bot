@@ -277,6 +277,7 @@ def get_dukascopy_candles(symbol, interval, limit=1000):
         "-to", to_date,
         "-t", tf,
         "-f", "json",
+        "-v",
         "-dir", output_dir,
         "-fn", file_name,
         "--cache",
