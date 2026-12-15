@@ -1,0 +1,35 @@
+name: FREE FOREX AI AUDITOR
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: V4 V6 Signal Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository checkout
+        uses: actions/checkout@v4
+
+      - name: Python setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Forex Auditor
+        run: python ai_auditor/audit.py
+
+      - name: Upload audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forex-audit-report
+          path: ai_auditor/reports/
+          if-no-files-found: warn
+          retention-days: 30
