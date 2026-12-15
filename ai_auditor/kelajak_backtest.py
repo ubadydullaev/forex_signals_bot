@@ -2,17 +2,22 @@
 # -*- coding: utf-8 -*-
 
 """
-KELAJAK SARI — STRATEGY-FAITHFUL HISTORICAL BACKTEST
+KELAJAK SARI — HISTORICAL BACKTEST
 
-- Faqat bot_v4.py dagi amaldagi analyze() strategiyasidan foydalanadi.
-- Instrumentlar bot_v4.py dan olinadi.
-- M15 kirish signallari, H1/H4 tasdiqlari, D1 bonus.
-- Faqat yopilgan shamlar.
-- Signal yopilgandan keyingi sham OPEN narxida kirish.
-- TP1/TP2/TP3 va SL alohida kuzatiladi.
-- TP1 dan keyingi SL TP1 muvaffaqiyatini bekor qilmaydi.
-- Bir shamda TP va SL tegsa AMBIGUOUS.
-- Botning jonli kodiga tegmaydi.
+Read-only auditor.
+Jonli bot kodini, Telegramni yoki signal state fayllarini o'zgartirmaydi.
+
+Strategiya:
+- bot_v4.py dagi aynan engine.analyze()
+- M15 signal timeframe
+- H1/H4 tasdiq
+- D1 yo'nalish bonusi va bozor filtrlari
+- Botning o'z market-data funksiyalari
+- Faqat yopilgan shamlar
+- Keyingi M15 sham OPEN narxida taxminiy kirish
+- Signalning asl SL/TP narxlari o'zgartirilmaydi
+- TP1 dan keyingi SL TP1 muvaffaqiyatini bekor qilmaydi
+- Bir shamda SL va yangi TP tegsa AMBIGUOUS
 """
 
 from __future__ import annotations
@@ -21,21 +26,12 @@ import os
 import sys
 import json
 import math
-import time
 import logging
-import subprocess
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-import pandas as pd
-import requests
-
-ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "ai_auditor" / "reports"
-DATA = ROOT / "ai_auditor" / "market_data"
-
-# bot_v4.py importida talab qilinadigan muhit qiymatlari.
-# Bu skript Telegram xabar yubormaydi va state saqlamaydi.
+# bot_v4.py importi uchun zarur muhit.
+# Bu qiymatlar Telegram yoki GitHub'ga so'rov yuborish uchun ishlatilmaydi.
 os.environ.setdefault("TELEGRAM_BOT_TOKEN", "AUDIT_ONLY")
 os.environ.setdefault("TELEGRAM_CHAT_ID", "0")
 os.environ.setdefault("CLOUDFLARE_WORKER_URL", "https://example.invalid")
@@ -45,306 +41,295 @@ os.environ.setdefault("GITHUB_REPOSITORY", "AUDIT_ONLY/AUDIT_ONLY")
 
 import bot_v4 as engine
 
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "ai_auditor" / "reports"
+
+# 500 ta M15 signal shamini tekshirish.
+TEST_BARS = 500
+
+# Indikatorlar uchun kamida 220 ta oldingi sham.
+MIN_HISTORY = 220
+
+# Botning o'z Dukascopy funksiyasidagi lookback kunlarini
+# faqat shu alohida auditor jarayonida uzaytiramiz.
+# Jonli botning TIMEFRAME_DATA sozlamalari o'zgarmaydi.
+LOOKBACK_DAYS = {
+    "15m": 20,
+    "1h": 60,
+    "4h": 200,
+    "1d": 700,
+}
+
+TIMEFRAMES = {
+    "M15": ("15m", 15 * 60 * 1000),
+    "H1": ("1h", 60 * 60 * 1000),
+    "H4": ("4h", 4 * 60 * 60 * 1000),
+    "D1": ("1d", 24 * 60 * 60 * 1000),
+}
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(message)s",
 )
 
-BINANCE_URL = "https://data-api.binance.vision/api/v3/klines"
 
-# Backtest uzunligi. 500 ta M15 shamdan keyingi davr tekshiriladi.
-TEST_BARS = 500
-MIN_HISTORY = 220
-
-# Ma'lumot olish uchun tarixiy oraliqlar.
-LOOKBACK_DAYS = {
-    "m15": 120,
-    "h1": 240,
-    "h4": 500,
-    "d1": 900,
-}
-
-INTERVALS = {
-    "M15": ("m15", 15 * 60 * 1000),
-    "H1": ("h1", 60 * 60 * 1000),
-    "H4": ("h4", 4 * 60 * 60 * 1000),
-    "D1": ("d1", 24 * 60 * 60 * 1000),
-}
-
-session = requests.Session()
-session.headers.update({"User-Agent": "KelajakSari-Auditor/1.0"})
+def utc_now_ms():
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
-def valid_candle(row):
-    try:
-        values = [
-            float(row["open"]),
-            float(row["high"]),
-            float(row["low"]),
-            float(row["close"]),
-        ]
-        if not all(math.isfinite(x) and x > 0 for x in values):
-            return False
+def prepare_engine_history():
+    """
+    Botning tarixiy ma'lumot olish funksiyasi ishlatiladi.
+    Faqat shu auditor jarayonidagi lookback muddatlari uzaytiriladi.
+    """
+    for interval, days in LOOKBACK_DAYS.items():
+        if interval not in engine.TIMEFRAME_DATA:
+            raise RuntimeError(
+                f"bot_v4.py TIMEFRAME_DATA ichida {interval} yo'q"
+            )
 
-        op, hi, lo, cl = values
-        return lo <= op <= hi and lo <= cl <= hi and lo <= hi
-    except (KeyError, TypeError, ValueError):
-        return False
+        tf_code, _, candle_ms = engine.TIMEFRAME_DATA[interval]
+
+        engine.TIMEFRAME_DATA[interval] = (
+            tf_code,
+            days,
+            candle_ms,
+        )
 
 
-def normalize(rows, duration_ms):
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    unique = {}
+def validate_candles(candles, symbol, timeframe):
+    if not isinstance(candles, list):
+        raise RuntimeError(
+            f"{symbol} {timeframe}: candle ro'yxati noto'g'ri"
+        )
 
-    for row in rows:
+    cleaned = []
+    seen = set()
+
+    for candle in candles:
         try:
-            ts = int(row["timestamp"])
+            ts = int(candle["timestamp"])
 
-            # Faqat to'liq yopilgan shamlar.
-            if ts + duration_ms > now_ms:
+            if ts in seen:
                 continue
 
-            candle = {
-                "timestamp": ts,
-                "time": datetime.fromtimestamp(
-                    ts / 1000, timezone.utc
-                ).isoformat(),
-                "open": float(row["open"]),
-                "high": float(row["high"]),
-                "low": float(row["low"]),
-                "close": float(row["close"]),
-                "volume": row.get("volume"),
-            }
+            values = [
+                float(candle["open"]),
+                float(candle["high"]),
+                float(candle["low"]),
+                float(candle["close"]),
+            ]
 
-            if valid_candle(candle):
-                unique[ts] = candle
+            if not all(math.isfinite(x) and x > 0 for x in values):
+                continue
+
+            op, hi, lo, cl = values
+
+            if not (lo <= op <= hi and lo <= cl <= hi):
+                continue
+
+            duration = TIMEFRAMES[timeframe][1]
+
+            # Botning o'z funksiyasi ham yopilmagan shamlarni
+            # chiqarib tashlaydi. Bu yerda qayta tekshiramiz.
+            if ts + duration > utc_now_ms():
+                continue
+
+            item = dict(candle)
+            item["timestamp"] = ts
+            item["open"] = op
+            item["high"] = hi
+            item["low"] = lo
+            item["close"] = cl
+
+            if item.get("volume") is not None:
+                try:
+                    item["volume"] = float(item["volume"])
+                except (TypeError, ValueError):
+                    item["volume"] = None
+
+            if not item.get("time"):
+                item["time"] = datetime.fromtimestamp(
+                    ts / 1000,
+                    timezone.utc,
+                ).isoformat()
+
+            cleaned.append(item)
+            seen.add(ts)
 
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
 
-    return sorted(unique.values(), key=lambda x: x["timestamp"])
+    cleaned.sort(key=lambda x: x["timestamp"])
 
-
-def fetch_binance(symbol, interval, duration_ms):
-    pair = engine.BINANCE_SYMBOLS[symbol]
-    binance_interval = {
-        "m15": "15m",
-        "h1": "1h",
-        "h4": "4h",
-        "d1": "1d",
-    }[interval]
-
-    end_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    start_ms = end_ms - LOOKBACK_DAYS[interval] * 86400000
-    rows = []
-
-    while start_ms < end_ms:
-        response = session.get(
-            BINANCE_URL,
-            params={
-                "symbol": pair,
-                "interval": binance_interval,
-                "startTime": start_ms,
-                "endTime": end_ms,
-                "limit": 1000,
-            },
-            timeout=30,
+    if len(cleaned) < MIN_HISTORY + 2:
+        raise RuntimeError(
+            f"{symbol} {timeframe}: shamlar yetarli emas "
+            f"({len(cleaned)} ta)"
         )
-        response.raise_for_status()
-        payload = response.json()
 
-        if not isinstance(payload, list) or not payload:
-            break
-
-        for item in payload:
-            try:
-                rows.append({
-                    "timestamp": int(item[0]),
-                    "open": float(item[1]),
-                    "high": float(item[2]),
-                    "low": float(item[3]),
-                    "close": float(item[4]),
-                    "volume": float(item[5]),
-                })
-            except (IndexError, TypeError, ValueError):
-                continue
-
-        last_ts = int(payload[-1][0])
-        next_start = last_ts + duration_ms
-
-        if next_start <= start_ms:
-            break
-
-        start_ms = next_start
-        time.sleep(0.15)
-
-    return normalize(rows, duration_ms)
-
-
-def fetch_dukascopy(symbol, interval, duration_ms):
-    instrument = engine.DUKASCOPY_SYMBOLS[symbol]
-    days = LOOKBACK_DAYS[interval]
-
-    now = datetime.now(timezone.utc)
-    start = (now - timedelta(days=days)).strftime("%Y-%m-%d")
-    end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    DATA.mkdir(parents=True, exist_ok=True)
-
-    filename = (
-        f"audit_{instrument}_{interval}_"
-        f"{now.strftime('%Y%m%d%H%M%S')}"
-    )
-    output = DATA / (filename + ".json")
-
-    command = [
-        "npx", "--no-install", "dukascopy-node",
-        "-i", instrument,
-        "-from", start,
-        "-to", end,
-        "-t", interval,
-        "-f", "json",
-        "-dir", str(DATA.resolve()),
-        "-fn", filename,
-        "--cache",
-        "--retries", "3",
-    ]
-
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
-
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "")[-2000:]
-        raise RuntimeError(f"Dukascopy xatosi: {detail}")
-
-    if not output.exists():
-        raise RuntimeError("Dukascopy fayli topilmadi")
-
-    with output.open("r", encoding="utf-8") as handle:
-        raw = json.load(handle)
-
-    if not isinstance(raw, list):
-        raise RuntimeError("Dukascopy JSON formati noto'g'ri")
-
-    return normalize(raw, duration_ms)
+    return cleaned
 
 
 def fetch_history(symbol, timeframe):
-    interval, duration_ms = INTERVALS[timeframe]
+    interval, _ = TIMEFRAMES[timeframe]
 
-    if symbol in engine.BINANCE_SYMBOLS:
-        candles = fetch_binance(symbol, interval, duration_ms)
-    else:
-        candles = fetch_dukascopy(symbol, interval, duration_ms)
+    # Aynan bot_v4.py ning o'z data adapteri.
+    candles = engine.get_candles(symbol, interval)
 
-    if len(candles) < MIN_HISTORY + 2:
-        raise RuntimeError(
-            f"{symbol} {timeframe}: tarix yetarli emas "
-            f"({len(candles)} sham)"
-        )
+    candles = validate_candles(
+        candles,
+        symbol,
+        timeframe,
+    )
 
     logging.info(
         "%s %s: %s yopilgan sham",
-        symbol, timeframe, len(candles),
+        symbol,
+        timeframe,
+        len(candles),
     )
+
     return candles
 
 
-def frame(candles):
-    return pd.DataFrame(candles).reset_index(drop=True)
-
-
-def closed_higher_timeframes(history, signal_close_ms):
+def get_higher_timeframes(history, signal_close_ms):
+    """
+    Signal paytida hali yopilmagan H1/H4/D1 shamlarini
+    tahlildan chiqarib tashlaydi.
+    """
     result = {}
 
-    for tf in ("H1", "H4", "D1"):
-        candles = history.get(tf, [])
-        duration = INTERVALS[tf][1]
+    for timeframe in ("H1", "H4", "D1"):
+        interval, duration = TIMEFRAMES[timeframe]
 
-        # Yuqori timeframe shamining yopilish vaqti
-        # signal shamining yopilishidan kech bo'lmasligi kerak.
         closed = [
-            c for c in candles
-            if c["timestamp"] + duration <= signal_close_ms
+            candle
+            for candle in history[timeframe]
+            if int(candle["timestamp"]) + duration
+            <= signal_close_ms
         ]
 
-        if len(closed) >= MIN_HISTORY:
-            result[tf] = closed
+        if len(closed) < MIN_HISTORY:
+            return None
+
+        result[timeframe] = closed
 
     return result
 
 
-def side_hits_tp(side, candle, price):
+def hits_tp(side, candle, target):
     if side == "BUY":
-        return float(candle["high"]) >= price
-    return float(candle["low"]) <= price
+        return float(candle["high"]) >= target
+
+    return float(candle["low"]) <= target
 
 
-def side_hits_sl(side, candle, price):
+def hits_sl(side, candle, stop):
     if side == "BUY":
-        return float(candle["low"]) <= price
-    return float(candle["high"]) >= price
+        return float(candle["low"]) <= stop
+
+    return float(candle["high"]) >= stop
 
 
-def inspect_trade(signal, candles, entry_index):
+def simulate_trade(signal, m15, entry_index):
+    """
+    Signalning SL va TP darajalari asl holida saqlanadi.
+    Entry keyingi M15 sham OPEN narxida taxmin qilinadi.
+    """
+    if entry_index >= len(m15):
+        return None
+
     side = signal["side"]
-    entry = float(candles[entry_index]["open"])
 
+    if side not in ("BUY", "SELL"):
+        return None
+
+    entry = float(m15[entry_index]["open"])
     original_entry = float(signal["entry"])
-    original_sl = float(signal["sl"])
-    original_tps = [float(x) for x in signal["tps"][:3]]
+    stop = float(signal["sl"])
+    targets = [float(x) for x in signal["tps"][:3]]
 
-    # Signal yopilgandan keyin narx keskin sakrab,
-    # rejalashtirilgan SL/TP oralig'idan chiqib ketsa,
-    # bunday savdoni sun'iy ravishda qabul qilmaymiz.
+    if len(targets) != 3:
+        return None
+
+    if not all(math.isfinite(x) for x in [entry, stop, *targets]):
+        return None
+
     if side == "BUY":
-        if not original_sl < entry < original_tps[0]:
-            return None
-        risk = original_entry - original_sl
-        if risk <= 0:
+        if not stop < original_entry < targets[0]:
             return None
 
-        shift = entry - original_entry
-        sl = original_sl + shift
-        tps = [x + shift for x in original_tps]
+        # Entry gap bilan SL yoki TP1 dan o'tib ketgan bo'lsa,
+        # bunday savdoni odatiy trade sifatida hisoblamaymiz.
+        if not stop < entry < targets[0]:
+            return {
+                "symbol": signal["symbol"],
+                "timeframe": signal["timeframe"],
+                "side": side,
+                "signal_time": signal["candle_time"],
+                "entry_time": m15[entry_index]["time"],
+                "status": "GAP_INVALID",
+                "tp1_success": False,
+                "sl_before_tp1": False,
+                "sl_after_tp1": False,
+                "ambiguous": False,
+                "hit_tps": [],
+                "score": signal["score"],
+            }
 
     else:
-        if not original_tps[0] < entry < original_sl:
-            return None
-        risk = original_sl - original_entry
-        if risk <= 0:
+        if not targets[0] < original_entry < stop:
             return None
 
-        shift = entry - original_entry
-        sl = original_sl + shift
-        tps = [x + shift for x in original_tps]
+        if not targets[0] < entry < stop:
+            return {
+                "symbol": signal["symbol"],
+                "timeframe": signal["timeframe"],
+                "side": side,
+                "signal_time": signal["candle_time"],
+                "entry_time": m15[entry_index]["time"],
+                "status": "GAP_INVALID",
+                "tp1_success": False,
+                "sl_before_tp1": False,
+                "sl_after_tp1": False,
+                "ambiguous": False,
+                "hit_tps": [],
+                "score": signal["score"],
+            }
+
+    risk = abs(entry - stop)
+
+    if risk <= 0:
+        return None
 
     hit_tps = set()
-    post_tp1_sl = False
-    ambiguous = False
-    final_status = "OPEN"
+    status = "OPEN"
     exit_time = None
-    max_hold = min(len(candles), entry_index + 500)
+    sl_after_tp1 = False
+    ambiguous = False
 
-    for j in range(entry_index, max_hold):
-        candle = candles[j]
-        sl_hit = side_hits_sl(side, candle, sl)
+    # 500 ta M15 shamgacha yoki ma'lumot tugaguncha.
+    end_index = min(len(m15), entry_index + 501)
 
-        touched = [
-            n for n, tp in enumerate(tps, start=1)
-            if n not in hit_tps and side_hits_tp(side, candle, tp)
+    for index in range(entry_index, end_index):
+        candle = m15[index]
+
+        sl_hit = hits_sl(side, candle, stop)
+
+        newly_touched = [
+            number
+            for number, target in enumerate(targets, start=1)
+            if number not in hit_tps
+            and hits_tp(side, candle, target)
         ]
 
         # Bir sham ichida SL va yangi TP tegsa,
-        # ularning ketma-ketligi OHLC dan aniqlanmaydi.
-        if sl_hit and touched:
+        # OHLC ma'lumotidan qaysi biri oldin bo'lganini bilib bo'lmaydi.
+        if sl_hit and newly_touched:
+            status = "AMBIGUOUS"
             ambiguous = True
-            final_status = "AMBIGUOUS"
             exit_time = candle["time"]
             break
 
@@ -352,28 +337,28 @@ def inspect_trade(signal, candles, entry_index):
             exit_time = candle["time"]
 
             if 1 in hit_tps:
-                post_tp1_sl = True
-                final_status = "TP1_SUCCESS_SL_AFTER"
+                status = "TP1_SUCCESS_SL_AFTER"
+                sl_after_tp1 = True
             else:
-                final_status = "SL_BEFORE_TP1"
+                status = "SL_BEFORE_TP1"
 
             break
 
-        if touched:
-            hit_tps.update(touched)
+        if newly_touched:
+            hit_tps.update(newly_touched)
 
             if 3 in hit_tps:
-                final_status = "TP3"
+                status = "TP3"
                 exit_time = candle["time"]
                 break
 
             if 2 in hit_tps:
-                final_status = "TP2"
+                status = "TP2"
             elif 1 in hit_tps:
-                final_status = "TP1"
+                status = "TP1"
 
-    if final_status == "OPEN":
-        exit_time = candles[max_hold - 1]["time"]
+    if status == "OPEN":
+        exit_time = m15[end_index - 1]["time"]
 
     return {
         "symbol": signal["symbol"],
@@ -381,97 +366,98 @@ def inspect_trade(signal, candles, entry_index):
         "side": side,
         "score": signal["score"],
         "signal_time": signal["candle_time"],
-        "entry_time": candles[entry_index]["time"],
+        "entry_time": m15[entry_index]["time"],
         "exit_time": exit_time,
         "signal_close_entry": original_entry,
         "actual_entry": entry,
-        "sl": sl,
-        "tp1": tps[0],
-        "tp2": tps[1],
-        "tp3": tps[2],
+        "sl": stop,
+        "tp1": targets[0],
+        "tp2": targets[1],
+        "tp3": targets[2],
+        "risk_price": risk,
         "hit_tps": sorted(hit_tps),
-        "status": final_status,
+        "status": status,
         "tp1_success": 1 in hit_tps,
-        "sl_before_tp1": final_status == "SL_BEFORE_TP1",
-        "sl_after_tp1": post_tp1_sl,
+        "sl_before_tp1": status == "SL_BEFORE_TP1",
+        "sl_after_tp1": sl_after_tp1,
         "ambiguous": ambiguous,
         "adx": signal["adx"],
         "rsi": signal["rsi"],
         "atr": signal["atr"],
-        "risk_price": risk,
     }
 
 
 def run_symbol(symbol):
     history = {}
 
-    for tf in ("M15", "H1", "H4", "D1"):
-        history[tf] = fetch_history(symbol, tf)
+    for timeframe in ("M15", "H1", "H4", "D1"):
+        history[timeframe] = fetch_history(
+            symbol,
+            timeframe,
+        )
 
     m15 = history["M15"]
 
-    first = max(
-        MIN_HISTORY,
-        len(m15) - TEST_BARS - 1,
-    )
-
-    trades = []
-    next_free = first
-
-    for i in range(first, len(m15) - 1):
-        if i < next_free:
-            continue
-
-        signal_candle = m15[i]
-        signal_close_ms = (
-            signal_candle["timestamp"]
-            + INTERVALS["M15"][1]
+    if len(m15) < MIN_HISTORY + TEST_BARS + 1:
+        raise RuntimeError(
+            f"{symbol}: M15 tarixiy shamlar soni "
+            f"{len(m15)}. Kamida "
+            f"{MIN_HISTORY + TEST_BARS + 1} kerak."
         )
 
-        higher = closed_higher_timeframes(
+    first_index = len(m15) - TEST_BARS - 1
+    trades = []
+
+    for index in range(first_index, len(m15) - 1):
+        signal_candle = m15[index]
+
+        signal_close_ms = (
+            int(signal_candle["timestamp"])
+            + TIMEFRAMES["M15"][1]
+        )
+
+        higher = get_higher_timeframes(
             history,
             signal_close_ms,
         )
 
-        if not all(tf in higher for tf in ("H1", "H4", "D1")):
+        if higher is None:
             continue
 
+        # Signal paytida mavjud bo'lgan M15 shamlarigina.
+        m15_prefix = m15[:index + 1]
+
         try:
+            # Aynan bot_v4.py dagi amaldagi strategiya.
             signal = engine.analyze(
-                symbol=symbol,
-                timeframe="M15",
-                candles=m15[:i + 1],
-                h1=higher["H1"],
-                h4=higher["H4"],
-                d1=higher["D1"],
-                m15=m15[:i + 1],
+                symbol,
+                "M15",
+                m15_prefix,
+                higher["H1"],
+                higher["H4"],
+                higher["D1"],
+                m15_prefix,
             )
+
         except Exception:
-            logging.exception("%s M15 signal tahlilida xato", symbol)
+            logging.exception(
+                "%s M15 signal tahlilida xato",
+                symbol,
+            )
             continue
 
         if signal is None:
             continue
 
-        # Signal shamidan keyingi sham OPEN narxida kirish.
-        trade = inspect_trade(signal, m15, i + 1)
+        # Signal yopilgandan keyingi M15 sham OPEN narxi.
+        trade = simulate_trade(
+            signal,
+            m15,
+            index + 1,
+        )
 
-        if trade is None:
-            continue
-
-        trades.append(trade)
-
-        # Bir savdo tugamaguncha shu instrumentda
-        # parallel yangi pozitsiya ochilmaydi.
-        if trade["exit_time"]:
-            exit_index = next(
-                (
-                    k for k in range(i + 1, len(m15))
-                    if m15[k]["time"] == trade["exit_time"]
-                ),
-                i + 1,
-            )
-            next_free = max(i + 1, exit_index)
+        if trade is not None:
+            trades.append(trade)
 
     return trades
 
@@ -479,69 +465,189 @@ def run_symbol(symbol):
 def summarize(trades):
     total = len(trades)
 
-    tp1 = sum(x["tp1_success"] for x in trades)
-    sl = sum(x["sl_before_tp1"] for x in trades)
-    post = sum(x["sl_after_tp1"] for x in trades)
-    ambiguous = sum(x["ambiguous"] for x in trades)
-    opened = sum(x["status"] == "OPEN" for x in trades)
+    tp1 = sum(
+        bool(x.get("tp1_success"))
+        for x in trades
+    )
 
-    decided = tp1 + sl
+    sl_before = sum(
+        bool(x.get("sl_before_tp1"))
+        for x in trades
+    )
+
+    sl_after = sum(
+        bool(x.get("sl_after_tp1"))
+        for x in trades
+    )
+
+    ambiguous = sum(
+        bool(x.get("ambiguous"))
+        for x in trades
+    )
+
+    opened = sum(
+        x.get("status") == "OPEN"
+        for x in trades
+    )
+
+    gap_invalid = sum(
+        x.get("status") == "GAP_INVALID"
+        for x in trades
+    )
+
+    decided = tp1 + sl_before
+
+    win_rate = (
+        round(tp1 / decided * 100, 2)
+        if decided
+        else None
+    )
 
     return {
         "total": total,
         "tp1_success": tp1,
-        "sl_before_tp1": sl,
-        "sl_after_tp1": post,
+        "sl_before_tp1": sl_before,
+        "sl_after_tp1": sl_after,
         "ambiguous": ambiguous,
         "open": opened,
+        "gap_invalid": gap_invalid,
         "decided": decided,
-        "win_rate": round(tp1 / decided * 100, 2) if decided else None,
+        "win_rate": win_rate,
     }
+
+
+def build_markdown(report):
+    summary = report["summary"]
+
+    lines = [
+        "# KELAJAK SARI — HISTORICAL BACKTEST",
+        "",
+        f"Generated: {report['generated_at']}",
+        "",
+        "## Umumiy natija",
+        "",
+        f"- Jami signallar: {summary['total']}",
+        f"- TP1 ga yetgan: {summary['tp1_success']}",
+        f"- TP1 gacha SL: {summary['sl_before_tp1']}",
+        f"- TP1 dan keyingi SL: {summary['sl_after_tp1']}",
+        f"- Noaniq: {summary['ambiguous']}",
+        f"- Hali ochiq: {summary['open']}",
+        f"- Gap sababli yaroqsiz: {summary['gap_invalid']}",
+        f"- Hisoblangan win rate: {summary['win_rate']}%",
+        "",
+        "Win rate = TP1 / (TP1 + TP1 gacha SL).",
+        "TP1 dan keyingi SL TP1 muvaffaqiyatini bekor qilmaydi.",
+        "",
+        "## Instrumentlar bo'yicha",
+        "",
+        "| Instrument | Jami | TP1 | TP1 gacha SL | TP1 dan keyingi SL | Noaniq | Ochiq | Win rate |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+
+    for symbol, result in report["by_symbol"].items():
+        lines.append(
+            f"| {symbol} "
+            f"| {result['total']} "
+            f"| {result['tp1_success']} "
+            f"| {result['sl_before_tp1']} "
+            f"| {result['sl_after_tp1']} "
+            f"| {result['ambiguous']} "
+            f"| {result['open']} "
+            f"| {result['win_rate']}% |"
+        )
+
+    if report["failures"]:
+        lines += [
+            "",
+            "## Ma'lumot yoki tahlil xatolari",
+            "",
+        ]
+
+        for symbol, error in report["failures"].items():
+            lines.append(f"- {symbol}: {error}")
+
+    lines += [
+        "",
+        "## Metodologiya va cheklovlar",
+        "",
+        "- Signal qoidalari bot_v4.py dagi analyze() dan olinadi.",
+        "- Signal timeframe: M15.",
+        "- H1 va H4 yo'nalishi tasdiqlanadi.",
+        "- D1 yo'nalishi va bozor filtrlari bot kodidagidek ishlaydi.",
+        "- Faqat signal vaqtida yopilgan shamlar ishlatiladi.",
+        "- Kirish keyingi M15 sham OPEN narxida taxmin qilinadi.",
+        "- SL va TP asl signal darajalarida qoladi.",
+        "- Bir shamda SL va yangi TP tegsa AMBIGUOUS.",
+        "- Bir shamda bir nechta TP tegsa, ularning barchasi qayd qilinadi.",
+        "- Spread, komissiya va slippage kiritilmagan.",
+        "- Binance BTC/ETH spot narxi broker CFD narxidan farq qilishi mumkin.",
+        "- Bu broker ijrosi emas, tarixiy OHLC simulyatsiyasi.",
+        "- Jonli Kelajak sari fayllari o'zgartirilmagan.",
+        "",
+    ]
+
+    return "\n".join(lines)
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
 
-    all_trades = []
-    failures = {}
+    prepare_engine_history()
 
-    # Instrumentlar ro'yxati faqat amaldagi bot_v4.py dan olinadi.
+    # Instrumentlar ro'yxati amaldagi V4 kodidan olinadi.
     symbols = list(engine.SYMBOLS)
 
-    logging.info("Kelajak sari backtest boshlandi")
+    logging.info("KELAJAK SARI backtest boshlandi")
     logging.info("Instrumentlar: %s", symbols)
+
+    all_trades = []
+    failures = {}
 
     for symbol in symbols:
         try:
             trades = run_symbol(symbol)
             all_trades.extend(trades)
-            logging.info("%s: %s savdo", symbol, len(trades))
+
+            logging.info(
+                "%s: %s ta signal tekshirildi",
+                symbol,
+                len(trades),
+            )
+
         except Exception as exc:
             failures[symbol] = str(exc)
-            logging.exception("%s backtest bajarilmadi", symbol)
 
-    summary = summarize(all_trades)
+            logging.exception(
+                "%s backtest xatosi",
+                symbol,
+            )
 
     by_symbol = {}
+
     for symbol in symbols:
-        rows = [x for x in all_trades if x["symbol"] == symbol]
-        by_symbol[symbol] = summarize(rows)
+        symbol_trades = [
+            trade
+            for trade in all_trades
+            if trade["symbol"] == symbol
+        ]
+
+        by_symbol[symbol] = summarize(symbol_trades)
 
     report = {
         "bot": "KELAJAK SARI",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "method": {
-            "strategy": "bot_v4.py analyze()",
-            "signal_timeframe": "M15",
-            "higher_timeframes": ["H1", "H4", "D1"],
-            "entry": "Next M15 candle open",
-            "closed_candles_only": True,
-            "tp1_after_sl_rule": "TP1 remains a success if SL is hit later",
-            "same_candle_tp_sl": "AMBIGUOUS",
-            "spread_commission_slippage": "Not included unless separately supplied",
-            "historical_bars_per_symbol": TEST_BARS,
-        },
-        "summary": summary,
+        "strategy_source": "bot_v4.py -> analyze()",
+        "signal_timeframe": "M15",
+        "higher_timeframes": ["H1", "H4", "D1"],
+        "test_bars_per_symbol": TEST_BARS,
+        "entry_model": "Next M15 candle open",
+        "tp_sl_levels": "Original signal levels, unchanged",
+        "tp1_after_sl_rule": (
+            "TP1 success remains success if SL is hit later"
+        ),
+        "same_candle_rule": "AMBIGUOUS if SL and new TP both touched",
+        "costs_included": False,
+        "summary": summarize(all_trades),
         "by_symbol": by_symbol,
         "failures": failures,
         "trades": all_trades,
@@ -552,63 +658,47 @@ def main():
     md_path = OUT / "kelajak_backtest.md"
 
     json_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2),
+        json.dumps(
+            report,
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
 
-    pd.DataFrame(all_trades).to_csv(
-        csv_path,
-        index=False,
-    )
+    try:
+        import pandas as pd
 
-    lines = [
-        "# KELAJAK SARI — TARIXIY BACKTEST",
-        "",
-        f"Tekshiruv: {report['generated_at']}",
-        "",
-        f"- Jami savdo: {summary['total']}",
-        f"- TP1 ga yetgan: {summary['tp1_success']}",
-        f"- TP1 gacha SL: {summary['sl_before_tp1']}",
-        f"- TP1 dan keyingi SL: {summary['sl_after_tp1']}",
-        f"- Noaniq: {summary['ambiguous']}",
-        f"- Ochiq: {summary['open']}",
-        f"- Win rate: {summary['win_rate']}%",
-        "",
-        "## Instrumentlar",
-        "",
-        "| Instrument | Jami | TP1 | TP1 gacha SL | TP1 dan keyingi SL | Noaniq | Win rate |",
-        "|---|---:|---:|---:|---:|---:|---:|",
-    ]
-
-    for symbol, item in by_symbol.items():
-        lines.append(
-            f"| {symbol} | {item['total']} | "
-            f"{item['tp1_success']} | {item['sl_before_tp1']} | "
-            f"{item['sl_after_tp1']} | {item['ambiguous']} | "
-            f"{item['win_rate']}% |"
+        pd.DataFrame(all_trades).to_csv(
+            csv_path,
+            index=False,
         )
 
+    except Exception:
+        logging.exception("CSV hisobot yozilmadi")
+
+    markdown = build_markdown(report)
+
+    md_path.write_text(
+        markdown,
+        encoding="utf-8",
+    )
+
+    print(markdown)
+
     if failures:
-        lines += ["", "## Ma'lumot olish xatolari", ""]
-        for symbol, error in failures.items():
-            lines.append(f"- {symbol}: {error}")
+        logging.warning(
+            "Ba'zi instrumentlar tekshirilmay qoldi: %s",
+            list(failures),
+        )
 
-    lines += [
-        "",
-        "## Cheklovlar",
-        "",
-        "- Bu tarixiy simulyatsiya, broker ijrosi emas.",
-        "- Spread, komissiya va slippage kiritilmagan.",
-        "- Binance BTC/ETH spot narxi broker CFD narxidan farq qilishi mumkin.",
-        "- Bir shamda SL va TP tegsa AMBIGUOUS deb belgilanadi.",
-        "- Kelajak sari jonli strategiyasi o'zgartirilmagan.",
-        "",
-    ]
+    if not all_trades:
+        raise RuntimeError(
+            "Hech qanday signal tekshirilmadi. "
+            "Ma'lumot manbasi va strategiya loglarini tekshiring."
+        )
 
-    md_path.write_text("\n".join(lines), encoding="utf-8")
-
-    print("\n".join(lines))
-    print("\nBACKTEST FINISHED")
+    logging.info("BACKTEST FINISHED")
 
 
 if __name__ == "__main__":
