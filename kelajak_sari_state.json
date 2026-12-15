@@ -530,7 +530,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 95,
@@ -545,7 +545,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T21:15:17.372787+00:00"
+      "created_at": "2026-12-14T21:15:17.372787+00:00",
+      "result_recorded_at": "2026-12-14T21:15:17.372787+00:00"
     },
     "GBPUSD_M15_2026-12-14T20:45:00+00:00_SELL": {
       "symbol": "GBPUSD",
@@ -854,7 +855,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
@@ -869,7 +870,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T21:15:23.374486+00:00"
+      "created_at": "2026-12-14T21:15:23.374486+00:00",
+      "result_recorded_at": "2026-12-14T21:15:23.374486+00:00"
     },
     "USDCHF_M15_2026-12-14T20:45:00+00:00_BUY": {
       "symbol": "USDCHF",
@@ -1230,7 +1232,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
@@ -1245,7 +1247,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T21:16:34.493819+00:00"
+      "created_at": "2026-12-14T21:16:34.493819+00:00",
+      "result_recorded_at": "2026-12-14T21:16:34.493819+00:00"
     },
     "USDCHF_M15_2026-12-14T21:00:00+00:00_BUY": {
       "symbol": "USDCHF",
@@ -1389,7 +1392,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP1",
       "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 95,
@@ -1404,7 +1407,8 @@
         "h1_direction": 1,
         "h4_direction": 1
       },
-      "created_at": "2026-12-14T21:31:30.511080+00:00"
+      "created_at": "2026-12-14T21:31:30.511080+00:00",
+      "result_recorded_at": "2026-12-14T21:31:30.511080+00:00"
     },
     "USDCHF_M30_2026-12-14T21:00:00+00:00_BUY": {
       "symbol": "USDCHF",
@@ -1553,7 +1557,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 90,
@@ -1568,7 +1572,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T21:31:34.012975+00:00"
+      "created_at": "2026-12-14T21:31:34.012975+00:00",
+      "result_recorded_at": "2026-12-14T21:31:34.012975+00:00"
     },
     "AUDUSD_M15_2026-12-14T21:15:00+00:00_SELL": {
       "symbol": "AUDUSD",
@@ -1611,7 +1616,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
@@ -1626,7 +1631,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T21:31:35.184957+00:00"
+      "created_at": "2026-12-14T21:31:35.184957+00:00",
+      "result_recorded_at": "2026-12-14T21:31:35.184957+00:00"
     },
     "USDCHF_M15_2026-12-14T21:15:00+00:00_BUY": {
       "symbol": "USDCHF",
@@ -1775,7 +1781,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 95,
@@ -1790,7 +1796,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T21:46:12.219292+00:00"
+      "created_at": "2026-12-14T21:46:12.219292+00:00",
+      "result_recorded_at": "2026-12-14T21:46:12.219292+00:00"
     },
     "USDCAD_M15_2026-12-14T21:30:00+00:00_BUY": {
       "symbol": "USDCAD",
@@ -2294,7 +2301,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T14:30:00+00:00",
       "diagnostics": {
         "score": 90,
@@ -2309,7 +2316,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T22:01:38.417089+00:00"
+      "created_at": "2026-12-14T22:01:38.417089+00:00",
+      "result_recorded_at": "2026-12-14T22:01:38.417089+00:00"
     },
     "AUDUSD_M15_2026-12-14T21:45:00+00:00_SELL": {
       "symbol": "AUDUSD",
@@ -2352,7 +2360,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T07:15:00+00:00",
       "diagnostics": {
         "score": 90,
@@ -2367,7 +2375,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-14T22:01:39.423338+00:00"
+      "created_at": "2026-12-14T22:01:39.423338+00:00",
+      "result_recorded_at": "2026-12-14T22:01:39.423338+00:00"
     },
     "USDCHF_M15_2026-12-14T21:45:00+00:00_BUY": {
       "symbol": "USDCHF",
@@ -2801,7 +2810,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T12:15:00+00:00",
       "diagnostics": {
         "score": 100,
@@ -2816,7 +2825,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-15T05:01:49.197607+00:00"
+      "created_at": "2026-12-15T05:01:49.197607+00:00",
+      "result_recorded_at": "2026-12-15T05:01:49.197607+00:00"
     },
     "ETHUSD_M15_2026-12-15T05:00:00+00:00_SELL": {
       "symbol": "ETHUSD",
@@ -2859,7 +2869,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP2",
       "result_candle_time": "2026-12-15T12:30:00+00:00",
       "diagnostics": {
         "score": 100,
@@ -2874,7 +2884,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-15T05:16:17.831202+00:00"
+      "created_at": "2026-12-15T05:16:17.831202+00:00",
+      "result_recorded_at": "2026-12-15T05:16:17.831202+00:00"
     },
     "ETHUSD_M15_2026-12-15T06:00:00+00:00_SELL": {
       "symbol": "ETHUSD",
@@ -2912,7 +2923,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP1",
       "result_candle_time": "2026-12-15T10:15:00+00:00",
       "diagnostics": {
         "score": 100,
@@ -2927,7 +2938,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-15T06:16:20.971443+00:00"
+      "created_at": "2026-12-15T06:16:20.971443+00:00",
+      "result_recorded_at": "2026-12-15T06:16:20.971443+00:00"
     },
     "BTCUSD_M15_2026-12-15T07:00:00+00:00_SELL": {
       "symbol": "BTCUSD",
@@ -3294,7 +3306,7 @@
         "1906447505",
         "8678763398"
       ],
-      "status": "SL_HIT",
+      "status": "SL_AFTER_TP1",
       "result_candle_time": "2026-12-15T16:00:00+00:00",
       "diagnostics": {
         "score": 95,
@@ -3309,7 +3321,8 @@
         "h1_direction": -1,
         "h4_direction": -1
       },
-      "created_at": "2026-12-15T09:01:40.179225+00:00"
+      "created_at": "2026-12-15T09:01:40.179225+00:00",
+      "result_recorded_at": "2026-12-15T09:01:40.179225+00:00"
     },
     "GBPUSD_M30_2026-12-15T08:30:00+00:00_SELL": {
       "symbol": "GBPUSD",
