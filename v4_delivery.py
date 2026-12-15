@@ -115,8 +115,7 @@ def duplicate_signal_blocked(state, signal):
             item.get("status", "OPEN")
         ).upper()
 
-        # Shu instrument/timeframe bo'yicha
-        # ochiq signal bor ekan, yangi signal yo'q.
+        # Ochiq signal mavjud bo'lsa, yangi signal bloklanadi.
         if status == "OPEN":
             logging.info(
                 "DUPLICATE BLOCK: %s %s — "
@@ -126,22 +125,29 @@ def duplicate_signal_blocked(state, signal):
             )
             return True
 
-        # Yakunlangan signal vaqtini topamiz.
-        if status in TERMINAL_STATUSES:
-            created = parse_datetime(
+        if status not in TERMINAL_STATUSES:
+            continue
+
+        # Cooldown natija qayd etilgan vaqtdan boshlanadi.
+        finished_time = parse_datetime(
+            item.get("result_candle_time")
+        )
+
+        # Eski tracker yozuvlari uchun zaxira.
+        if finished_time is None:
+            finished_time = parse_datetime(
                 item.get("created_at")
             )
 
-            if created is None:
-                created = parse_datetime(
-                    item.get("signal_candle_time")
-                )
+        if (
+            finished_time is not None
+            and (
+                latest_finished is None
+                or finished_time > latest_finished
+            )
+        ):
+            latest_finished = finished_time
 
-            if created is not None:
-                if latest_finished is None or created > latest_finished:
-                    latest_finished = created
-
-    # Oxirgi signal tugaganidan keyin 15 daqiqa kutish.
     if latest_finished is not None:
         elapsed = now - latest_finished
 
@@ -182,12 +188,24 @@ def guarded_get_delivery_record(
     if record is None:
         return None
 
-    # Keyin ochiq signal va cooldown himoyasi.
+    parts = key.split("_")
+
+    if len(parts) < 2:
+        logging.warning(
+            "Delivery key noto'g'ri: %s",
+            key,
+        )
+        return None
+
+    symbol = parts[0]
+    timeframe = parts[1]
+
+    # Ochiq signal va cooldown himoyasi.
     if duplicate_signal_blocked(
         state,
         {
-            "symbol": key.split("_")[0],
-            "timeframe": key.split("_")[1],
+            "symbol": symbol,
+            "timeframe": timeframe,
         },
     ):
         return None
@@ -296,7 +314,7 @@ def route_telegram_message(chat_id, message):
     )
 
 
-# Himoya funksiyasini asosiy botga ulash.
+# Himoya funksiyalarini asosiy botga ulash.
 engine.get_delivery_record = guarded_get_delivery_record
 engine.format_signal = format_signal_for_delivery
 engine.send_telegram = route_telegram_message
@@ -314,6 +332,9 @@ if __name__ == "__main__":
     logging.info(
         "Yakunlangan signaldan keyingi tanaffus: %s daqiqa",
         SIGNAL_COOLDOWN_MINUTES,
+    )
+    logging.info(
+        "Cooldown hisoblash: result_candle_time"
     )
     logging.info("TP/SL tracker ulandi")
     logging.info("GitHub state saqlash tizimi ulandi")
