@@ -1973,7 +1973,7 @@
       ],
       "outcome": "TP",
       "hit_timestamp": 1797318000000,
-      "status": "CLOSING"
+      "status": "CLOSED"
     },
     "BTCUSD|M15|1797268500000|SELL": {
       "symbol": "BTCUSD",
