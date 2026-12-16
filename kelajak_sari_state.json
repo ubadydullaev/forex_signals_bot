@@ -3498,7 +3498,10 @@
         0.6405573904152739
       ],
       "tp1": 0.642623695207637,
-      "hit_tps": [],
+      "hit_tps": [
+        1,
+        2
+      ],
       "signal_candle_time": "2026-12-15T08:00:00+00:00",
       "signal_candle_end_ms": 1797325200000,
       "delivered_to": [
@@ -3507,13 +3510,21 @@
         "8678763398"
       ],
       "tp_notified_to": {
-        "TP1": [],
-        "TP2": [],
+        "TP1": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
+        "TP2": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": null,
+      "result_candle_time": "2026-12-16T00:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 63.83455962286474,
@@ -4247,7 +4258,9 @@
         0.6403225768141829
       ],
       "tp1": 0.6424212884070915,
-      "hit_tps": [],
+      "hit_tps": [
+        1
+      ],
       "signal_candle_time": "2026-12-15T09:00:00+00:00",
       "signal_candle_end_ms": 1797328800000,
       "delivered_to": [
@@ -4256,13 +4269,17 @@
         "8678763398"
       ],
       "tp_notified_to": {
-        "TP1": [],
+        "TP1": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
         "TP2": [],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": null,
+      "result_candle_time": "2026-12-16T00:00:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 62.14594366186902,
@@ -4772,7 +4789,9 @@
         0.6402731070417413
       ],
       "tp1": 0.6423215535208706,
-      "hit_tps": [],
+      "hit_tps": [
+        1
+      ],
       "signal_candle_time": "2026-12-15T10:00:00+00:00",
       "signal_candle_end_ms": 1797332400000,
       "delivered_to": [
@@ -4781,13 +4800,17 @@
         "8678763398"
       ],
       "tp_notified_to": {
-        "TP1": [],
+        "TP1": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
         "TP2": [],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": null,
+      "result_candle_time": "2026-12-16T00:00:00+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 60.5779431266587,
