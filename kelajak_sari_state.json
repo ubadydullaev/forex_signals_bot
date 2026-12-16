@@ -4106,7 +4106,8 @@
       ],
       "tp1": 0.6433856014028957,
       "hit_tps": [
-        1
+        1,
+        2
       ],
       "signal_candle_time": "2026-12-15T09:45:00+00:00",
       "signal_candle_end_ms": 1797328800000,
@@ -4121,12 +4122,16 @@
           "1906447505",
           "8678763398"
         ],
-        "TP2": [],
+        "TP2": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": "2026-12-15T15:15:00+00:00",
+      "result_candle_time": "2026-12-15T23:45:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 23.893343574224858,
@@ -4154,7 +4159,9 @@
         0.641362666039159
       ],
       "tp1": 0.6429413330195795,
-      "hit_tps": [],
+      "hit_tps": [
+        1
+      ],
       "signal_candle_time": "2026-12-15T09:30:00+00:00",
       "signal_candle_end_ms": 1797328800000,
       "delivered_to": [
@@ -4163,13 +4170,17 @@
         "8678763398"
       ],
       "tp_notified_to": {
-        "TP1": [],
+        "TP1": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
         "TP2": [],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": null,
+      "result_candle_time": "2026-12-15T23:30:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 35.07157830655646,
@@ -4657,7 +4668,9 @@
         0.6413580895949892
       ],
       "tp1": 0.6428640447974946,
-      "hit_tps": [],
+      "hit_tps": [
+        1
+      ],
       "signal_candle_time": "2026-12-15T10:30:00+00:00",
       "signal_candle_end_ms": 1797332400000,
       "delivered_to": [
@@ -4666,13 +4679,17 @@
         "8678763398"
       ],
       "tp_notified_to": {
-        "TP1": [],
+        "TP1": [
+          "1867555949",
+          "1906447505",
+          "8678763398"
+        ],
         "TP2": [],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": null,
+      "result_candle_time": "2026-12-15T23:30:00+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 32.922894328235465,
