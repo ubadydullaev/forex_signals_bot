@@ -6041,10 +6041,14 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-18T14:00:00+00:00",
-      "result_recorded_at": null,
+      "notified_to": [
+        "1906447505",
+        "5168259647",
+        "8678763398"
+      ],
+      "status": "SL_AFTER_TP2",
+      "result_candle_time": "2026-12-18T16:45:00+00:00",
+      "result_recorded_at": "2026-12-18T19:52:12.384139+00:00",
       "diagnostics": {
         "score": 90,
         "adx": 20.22354575608602,
