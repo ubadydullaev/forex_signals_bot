@@ -5960,7 +5960,8 @@
       ],
       "tp1": 3639.0734183292625,
       "hit_tps": [
-        1
+        1,
+        2
       ],
       "signal_candle_time": "2026-12-18T12:15:00+00:00",
       "signal_candle_end_ms": 1797597000000,
@@ -5975,12 +5976,16 @@
           "5168259647",
           "8678763398"
         ],
-        "TP2": [],
+        "TP2": [
+          "1906447505",
+          "5168259647",
+          "8678763398"
+        ],
         "TP3": []
       },
       "notified_to": [],
       "status": "OPEN",
-      "result_candle_time": "2026-12-18T13:30:00+00:00",
+      "result_candle_time": "2026-12-18T14:30:00+00:00",
       "result_recorded_at": null,
       "diagnostics": {
         "score": 95,
