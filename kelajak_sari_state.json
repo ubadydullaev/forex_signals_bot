@@ -5983,10 +5983,14 @@
         ],
         "TP3": []
       },
-      "notified_to": [],
-      "status": "OPEN",
-      "result_candle_time": "2026-12-18T14:30:00+00:00",
-      "result_recorded_at": null,
+      "notified_to": [
+        "1906447505",
+        "5168259647",
+        "8678763398"
+      ],
+      "status": "SL_AFTER_TP2",
+      "result_candle_time": "2026-12-20T23:00:00+00:00",
+      "result_recorded_at": "2026-12-21T00:59:02.024700+00:00",
       "diagnostics": {
         "score": 95,
         "adx": 31.680901787384627,
