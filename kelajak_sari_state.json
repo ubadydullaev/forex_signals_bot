@@ -275,7 +275,7 @@
       ]
     },
     "XAUUSD_M15": {
-      "signature": "2026-12-18T12:15:00+00:00_SELL",
+      "signature": "2026-12-21T16:15:00+00:00_SELL",
       "target_users": [
         "1906447505",
         "5168259647",
@@ -6070,6 +6070,53 @@
         "ema20_distance_atr": 0.2653
       },
       "created_at": "2026-12-18T13:01:32.933188+00:00"
+    },
+    "XAUUSD_M15_2026-12-21T16:15:00+00:00_SELL": {
+      "symbol": "XAUUSD",
+      "timeframe": "M15",
+      "side": "SELL",
+      "entry": 3627.665,
+      "sl": 3640.310307551229,
+      "tps": [
+        3608.697038673157,
+        3602.3743848975423,
+        3589.7290773463137
+      ],
+      "tp1": 3608.697038673157,
+      "hit_tps": [],
+      "signal_candle_time": "2026-12-21T16:15:00+00:00",
+      "signal_candle_end_ms": 1797870600000,
+      "delivered_to": [
+        "1906447505",
+        "5168259647",
+        "8678763398"
+      ],
+      "tp_notified_to": {
+        "TP1": [],
+        "TP2": [],
+        "TP3": []
+      },
+      "notified_to": [],
+      "status": "OPEN",
+      "result_candle_time": null,
+      "result_recorded_at": null,
+      "diagnostics": {
+        "score": 95,
+        "adx": 30.973221763302572,
+        "plus_di": 14.971600080597481,
+        "minus_di": 26.63363941316094,
+        "rsi": 42.87168096231392,
+        "atr": 7.438416206605192,
+        "ema20": 3631.3383932260513,
+        "ema50": 3640.4523613526735,
+        "ema200": 3657.575267569273,
+        "h1_direction": -1,
+        "h4_direction": -1,
+        "d1_direction": -1,
+        "signal_body_ratio": 0.4335,
+        "ema20_distance_atr": 0.4938
+      },
+      "created_at": "2026-12-21T16:40:43.332836+00:00"
     }
   }
 }
